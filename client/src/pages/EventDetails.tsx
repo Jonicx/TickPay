@@ -10,8 +10,9 @@ import SmartNotification from '@/components/SmartNotification';
 import StarParticleBackground from '@/components/StarParticleBackground';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useSound } from '@/components/SoundPlayer';
+import { useQuery } from '@tanstack/react-query';
 import { Calendar, Clock, MapPin, Users, Ticket, ArrowLeft, Star, Cloud, Sun, Truck } from 'lucide-react';
-import { mockEvents, type Event } from '@shared/data';
+import type { Event } from '@shared/schema';
 
 export default function EventDetails() {
   const { id } = useParams<{ id: string }>();
@@ -19,15 +20,33 @@ export default function EventDetails() {
   const { playSound } = useSound();
   const [show3DPreview, setShow3DPreview] = useState(false);
   
-  // TODO: remove mock functionality - get event from API
-  const event = mockEvents.find(e => e.id === id);
+  // Fetch event data from API
+  const { data: event, isLoading, error } = useQuery<Event>({
+    queryKey: ['/api/events', id],
+    enabled: !!id,
+  });
   
   // Debug logging for language changes
   useEffect(() => {
     console.log('EventDetails component language changed to:', language);
   }, [language]);
   
-  if (!event) {
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-background text-foreground overflow-hidden relative">
+        <StarParticleBackground />
+        <div className="relative py-16 px-4 z-10">
+          <div className="max-w-4xl mx-auto text-center">
+            <div className="text-xl text-foreground">
+              {t('eventDetails.loading') || 'Loading...'}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  
+  if (!event || error) {
     return (
       <div className="min-h-screen bg-background text-foreground overflow-hidden relative">
         <StarParticleBackground />
@@ -48,16 +67,18 @@ export default function EventDetails() {
     );
   }
 
-  const formatPrice = (price: number) => {
+  const formatPrice = (price: string | number) => {
+    const numPrice = typeof price === 'string' ? parseFloat(price) : price;
     return new Intl.NumberFormat('en-TZ', {
       style: 'currency',
       currency: 'TZS',
       minimumFractionDigits: 0,
-    }).format(price);
+    }).format(numPrice);
   };
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('en-US', {
+  const formatDate = (date: string | Date) => {
+    const dateObj = typeof date === 'string' ? new Date(date) : date;
+    return dateObj.toLocaleDateString('en-US', {
       weekday: 'long',
       year: 'numeric',
       month: 'long',
@@ -122,7 +143,12 @@ export default function EventDetails() {
         </div>
 
         {/* Smart Notifications */}
-        <SmartNotification events={[event]} />
+        <SmartNotification events={[{
+          ...event,
+          image: event.imageUrl || '/placeholder-event.jpg',
+          mood: { energy: 'high', vibe: 'energetic', intensity: 8 },
+          planner: { name: 'Event Organizer', avatar: '/default-avatar.png' }
+        }]} />
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Main Content */}
@@ -130,7 +156,7 @@ export default function EventDetails() {
             {/* Event Image */}
             <div className="relative rounded-xl overflow-hidden">
               <img
-                src={event.image}
+                src={event.imageUrl || '/placeholder-event.jpg'}
                 alt={event.title}
                 className="w-full h-96 object-cover"
                 data-testid={`img-event-hero-${event.id}`}
@@ -210,13 +236,15 @@ export default function EventDetails() {
                 </div>
 
                 {/* Distance Information - only on details page */}
-                <div className="flex items-center text-muted-foreground col-span-2">
-                  <Truck className="w-5 h-5 mr-3 text-primary" />
-                  <div className="flex gap-4 text-sm">
-                    <span>🚌 {event.transport.bodaBodaTime} by boda</span>
-                    <span>🚶 {event.transport.walkingDistance}</span>
+                {event.transport && (
+                  <div className="flex items-center text-muted-foreground col-span-2">
+                    <Truck className="w-5 h-5 mr-3 text-primary" />
+                    <div className="flex gap-4 text-sm">
+                      <span>🚌 {event.transport.bodaBodaTime} by boda</span>
+                      <span>🚶 {event.transport.walkingDistance}</span>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
               
               <p className="text-muted-foreground leading-relaxed" data-testid={`text-event-description-${event.id}`}>
@@ -234,7 +262,7 @@ export default function EventDetails() {
               </CardHeader>
               <CardContent>
                 <EventMap
-                  coordinates={event.coordinates}
+                  coordinates={event.coordinates || { lat: -6.8, lng: 39.28 }}
                   venue={event.venue}
                   location={event.location}
                 />
@@ -259,7 +287,7 @@ export default function EventDetails() {
                   <p className="text-muted-foreground">{t('eventDetails.perTicket')}</p>
                 </div>
                 
-                <Link href={`/payment/${event.id}`} className="w-full" data-testid={`link-book-ticket-${event.id}`}>
+                <Link href={`/purchase/${event.id}`} className="w-full" data-testid={`link-book-ticket-${event.id}`}>
                   <Button className="w-full" size="lg" onClick={handleBookTicket}>
                     <Users className="w-5 h-5 mr-2" />
                     {t('eventDetails.bookNow')}

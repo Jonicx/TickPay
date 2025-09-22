@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { QrCode, Calendar, MapPin, Clock, Star } from 'lucide-react';
-import type { Event } from '@shared/data';
+import type { Event } from '@shared/schema';
 
 interface TicketPreview3DProps {
   event: Event;
@@ -54,7 +54,7 @@ export default function TicketPreview3D({ event, isVisible, className = '' }: Ti
                   {event.category}
                 </Badge>
                 <div className="flex items-center space-x-1 text-yellow-400">
-                  {Array.from({ length: event.mood.intensity >= 7 ? 3 : event.mood.intensity >= 4 ? 2 : 1 }).map((_, i) => (
+                  {Array.from({ length: 3 }).map((_, i) => (
                     <Star key={i} className="w-3 h-3 fill-current" />
                   ))}
                 </div>

@@ -36,7 +36,9 @@ export interface IStorage {
   // Order methods
   getOrder(id: string): Promise<Order | undefined>;
   getOrdersByUser(userId: string): Promise<Order[]>;
+  getOrderByPaymentReference(paymentReference: string): Promise<Order | undefined>;
   createOrder(order: InsertOrder): Promise<Order>;
+  updateOrder(id: string, orderUpdate: Partial<InsertOrder>): Promise<Order | undefined>;
   updateOrderStatus(id: string, status: string): Promise<Order | undefined>;
   
   // Payment methods
@@ -44,6 +46,7 @@ export interface IStorage {
   getPaymentByTransaction(transactionId: string): Promise<Payment | undefined>;
   createPayment(payment: InsertPayment): Promise<Payment>;
   updatePaymentStatus(id: string, status: string, webhookData?: any): Promise<Payment | undefined>;
+  updatePaymentByTransactionId(transactionId: string, paymentUpdate: Partial<InsertPayment>): Promise<Payment | undefined>;
   
   // Calculator settings methods
   getCalculatorSettings(): Promise<CalculatorSettings | undefined>;
@@ -170,9 +173,23 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(orders.createdAt));
   }
 
+  async getOrderByPaymentReference(paymentReference: string): Promise<Order | undefined> {
+    const [order] = await db.select().from(orders).where(eq(orders.paymentReference, paymentReference));
+    return order || undefined;
+  }
+
   async createOrder(insertOrder: InsertOrder): Promise<Order> {
     const [order] = await db.insert(orders).values(insertOrder).returning();
     return order;
+  }
+
+  async updateOrder(id: string, orderUpdate: Partial<InsertOrder>): Promise<Order | undefined> {
+    const updateData: any = { ...orderUpdate, updatedAt: new Date() };
+    const [order] = await db.update(orders)
+      .set(updateData)
+      .where(eq(orders.id, id))
+      .returning();
+    return order || undefined;
   }
 
   async updateOrderStatus(id: string, status: string): Promise<Order | undefined> {
@@ -224,6 +241,15 @@ export class DatabaseStorage implements IStorage {
     const [payment] = await db.update(payments)
       .set(updateData)
       .where(eq(payments.id, id))
+      .returning();
+    return payment || undefined;
+  }
+
+  async updatePaymentByTransactionId(transactionId: string, paymentUpdate: Partial<InsertPayment>): Promise<Payment | undefined> {
+    const updateData: any = { ...paymentUpdate };
+    const [payment] = await db.update(payments)
+      .set(updateData)
+      .where(eq(payments.transactionId, transactionId))
       .returning();
     return payment || undefined;
   }

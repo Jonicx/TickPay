@@ -86,8 +86,8 @@ export default function SmartNotification({ events, className = '' }: SmartNotif
         });
       }
       
-      // Traffic/Transport recommendations
-      if (daysDiff === 0 && event.transport.dalaDalaRoutes.length > 0) {
+      // Traffic/Transport recommendations  
+      if (daysDiff === 0 && event.transport && event.transport.dalaDalaRoutes && event.transport.dalaDalaRoutes.length > 0) {
         newNotifications.push({
           id: `transport-${event.id}`,
           type: 'traffic',
@@ -101,8 +101,9 @@ export default function SmartNotification({ events, className = '' }: SmartNotif
         });
       }
       
-      // Mood-based recommendations
-      if (event.mood.intensity >= 8 && daysDiff <= 3 && daysDiff >= 0) {
+      // Mood-based recommendations - commented out for database events without mood data
+      /*
+      if (event.mood && event.mood.intensity >= 8 && daysDiff <= 3 && daysDiff >= 0) {
         newNotifications.push({
           id: `hot-${event.id}`,
           type: 'recommendation',
@@ -115,6 +116,7 @@ export default function SmartNotification({ events, className = '' }: SmartNotif
           priority: 'high'
         });
       }
+      */
     });
     
     // Filter out dismissed notifications

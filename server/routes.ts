@@ -7,6 +7,8 @@ import bcrypt from "bcrypt";
 import { randomBytes } from "crypto";
 import Stripe from "stripe";
 import QRCode from "qrcode";
+import mpesaService from "./mpesa-service.js";
+import type { CallbackResponse, MPesaTransactionData } from "@shared/mpesa-types";
 
 // Initialize Stripe - referencing javascript_stripe integration
 if (!process.env.STRIPE_SECRET_KEY) {
@@ -744,6 +746,243 @@ export async function registerRoutes(app: Express): Promise<Server> {
       console.error("Error fetching user orders:", error);
       res.status(500).json({
         message: "Internal server error"
+      });
+    }
+  });
+
+  // M-Pesa Payment Routes
+  
+  // POST /api/mpesa/payment - Initiate M-Pesa STK Push payment
+  app.post("/api/mpesa/payment", async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      // Check authentication
+      if (!req.session.userId) {
+        return res.status(401).json({
+          message: "Authentication required"
+        });
+      }
+
+      const { orderId, phoneNumber } = req.body;
+
+      // Validate input
+      if (!orderId || !phoneNumber) {
+        return res.status(400).json({
+          message: "Order ID and phone number are required"
+        });
+      }
+
+      // Validate phone number format
+      if (!mpesaService.validatePhoneNumber(phoneNumber)) {
+        return res.status(400).json({
+          message: "Invalid phone number format. Use format: 0712345678 or +254712345678"
+        });
+      }
+
+      // Get order
+      const order = await storage.getOrder(orderId);
+      if (!order) {
+        return res.status(404).json({
+          message: "Order not found"
+        });
+      }
+
+      // Verify order belongs to user
+      if (order.userId !== req.session.userId) {
+        return res.status(403).json({
+          message: "Not authorized to pay for this order"
+        });
+      }
+
+      // Check if order is already completed
+      if (order.status === "completed") {
+        return res.status(400).json({
+          message: "Order already completed"
+        });
+      }
+
+      // Get event details
+      const event = await storage.getEvent(order.eventId);
+      if (!event) {
+        return res.status(404).json({
+          message: "Event not found"
+        });
+      }
+
+      // Initiate M-Pesa payment
+      const mpesaResponse = await mpesaService.initiateSTKPush({
+        amount: parseFloat(order.totalAmount),
+        phoneNumber,
+        accountReference: `TICKET-${orderId.slice(-8)}`,
+        description: `TickPay: ${event.title}`,
+        orderId
+      });
+
+      // Update order with M-Pesa details
+      await storage.updateOrder(orderId, {
+        paymentMethod: "mpesa",
+        paymentReference: mpesaResponse.CheckoutRequestID
+      });
+
+      // Create payment record
+      await storage.createPayment({
+        orderId,
+        amount: order.totalAmount,
+        currency: "TZS",
+        paymentMethod: "mpesa",
+        phoneNumber,
+        transactionId: mpesaResponse.CheckoutRequestID,
+        status: "pending"
+      });
+
+      res.status(200).json({
+        success: true,
+        message: "Payment request sent to your phone",
+        checkoutRequestId: mpesaResponse.CheckoutRequestID,
+        customerMessage: mpesaResponse.CustomerMessage
+      });
+    } catch (error: any) {
+      console.error("M-Pesa payment initiation failed:", error);
+      res.status(500).json({
+        message: error.message || "Payment initiation failed"
+      });
+    }
+  });
+
+  // POST /api/mpesa/callback - Handle M-Pesa payment callback
+  app.post("/api/mpesa/callback", async (req: Request, res: Response) => {
+    try {
+      const callbackData: CallbackResponse = req.body;
+      const { stkCallback } = callbackData.Body;
+
+      console.log('M-Pesa Callback received:', JSON.stringify(stkCallback, null, 2));
+
+      if (stkCallback.ResultCode === 0) {
+        // Payment successful
+        const metadata = stkCallback.CallbackMetadata?.Item || [];
+        const transactionData: MPesaTransactionData = {
+          merchantRequestId: stkCallback.MerchantRequestID,
+          checkoutRequestId: stkCallback.CheckoutRequestID,
+          amount: metadata.find(item => item.Name === 'Amount')?.Value || 0,
+          mpesaReceiptNumber: metadata.find(item => item.Name === 'MpesaReceiptNumber')?.Value as string || '',
+          transactionDate: metadata.find(item => item.Name === 'TransactionDate')?.Value || 0,
+          phoneNumber: metadata.find(item => item.Name === 'PhoneNumber')?.Value as string || '',
+        };
+
+        // Find order by checkout request ID
+        const order = await storage.getOrderByPaymentReference(stkCallback.CheckoutRequestID);
+        if (!order) {
+          console.error('Order not found for CheckoutRequestID:', stkCallback.CheckoutRequestID);
+          return res.status(200).json({ message: 'Callback received' });
+        }
+
+        // Update payment record
+        await storage.updatePaymentByTransactionId(stkCallback.CheckoutRequestID, {
+          status: "completed",
+          mpesaReceiptNumber: transactionData.mpesaReceiptNumber,
+          webhookData: stkCallback
+        } as any);
+
+        // Complete the order (similar to Stripe completion logic)
+        const event = await storage.getEvent(order.eventId);
+        if (!event) {
+          console.error('Event not found for order:', order.id);
+          return res.status(200).json({ message: 'Callback received' });
+        }
+
+        // Check ticket availability one more time
+        if (event.availableTickets < order.ticketQuantity) {
+          console.error('Insufficient tickets available');
+          return res.status(200).json({ message: 'Callback received' });
+        }
+
+        // Create tickets for completed M-Pesa payment
+        const tickets = [];
+        for (let i = 0; i < order.ticketQuantity; i++) {
+          const ticketId = randomBytes(16).toString('hex');
+          const qrData = {
+            ticketId,
+            eventId: order.eventId,
+            userId: order.userId,
+            orderId: order.id,
+            timestamp: Date.now(),
+            mpesaReceipt: transactionData.mpesaReceiptNumber
+          };
+          
+          const qrCode = await QRCode.toDataURL(JSON.stringify(qrData));
+          
+          const ticket = await storage.createTicket({
+            userId: order.userId,
+            eventId: order.eventId,
+            orderId: order.id,
+            qrCode,
+            purchasePrice: (parseFloat(order.totalAmount) / order.ticketQuantity).toString(),
+            status: "active"
+          });
+          
+          tickets.push(ticket);
+        }
+
+        // Update event availability  
+        await storage.updateEvent(order.eventId, {
+          availableTickets: event.availableTickets - order.ticketQuantity
+        } as any);
+
+        // Update order status
+        await storage.updateOrder(order.id, {
+          status: "completed",
+          mpesaReceiptNumber: transactionData.mpesaReceiptNumber
+        } as any);
+
+        console.log('M-Pesa payment processed successfully:', {
+          orderId: order.id,
+          mpesaReceipt: transactionData.mpesaReceiptNumber,
+          ticketsCreated: tickets.length
+        });
+      } else {
+        // Payment failed
+        console.log('M-Pesa payment failed:', stkCallback.ResultDesc);
+        
+        // Find and update payment record
+        const order = await storage.getOrderByPaymentReference(stkCallback.CheckoutRequestID);
+        if (order) {
+          await storage.updatePaymentByTransactionId(stkCallback.CheckoutRequestID, {
+            status: "failed",
+            webhookData: stkCallback
+          });
+          
+          await storage.updateOrder(order.id, {
+            status: "failed"
+          });
+        }
+      }
+
+      res.status(200).json({ message: 'Callback received' });
+    } catch (error) {
+      console.error('M-Pesa callback processing failed:', error);
+      res.status(500).json({ error: 'Callback processing failed' });
+    }
+  });
+
+  // GET /api/mpesa/status/:checkoutRequestId - Check M-Pesa payment status
+  app.get("/api/mpesa/status/:checkoutRequestId", async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      // Check authentication
+      if (!req.session.userId) {
+        return res.status(401).json({
+          message: "Authentication required"
+        });
+      }
+
+      const { checkoutRequestId } = req.params;
+
+      // Query M-Pesa status
+      const status = await mpesaService.querySTKPush(checkoutRequestId);
+      
+      res.status(200).json(status);
+    } catch (error: any) {
+      console.error('M-Pesa status check failed:', error);
+      res.status(500).json({
+        message: error.message || "Status check failed"
       });
     }
   });

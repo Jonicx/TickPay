@@ -7,12 +7,13 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useToast } from '@/hooks/use-toast';
 import StarParticleBackground from '@/components/StarParticleBackground';
-import { ArrowLeft, Calendar, MapPin, Users, CreditCard, Lock, Check } from 'lucide-react';
+import { ArrowLeft, Calendar, MapPin, Users, CreditCard, Lock, Check, Smartphone, Clock } from 'lucide-react';
 import type { Event } from '@shared/schema';
 
 // Initialize Stripe - referencing javascript_stripe integration
@@ -120,6 +121,246 @@ const PurchaseForm = ({ event, ticketQuantity, totalAmount, onSuccess }: {
           }
         </Button>
       </div>
+    </form>
+  );
+};
+
+// M-Pesa payment form component
+const MPesaForm = ({ event, ticketQuantity, totalAmount, orderId, onSuccess }: {
+  event: Event;
+  ticketQuantity: number;
+  totalAmount: number;
+  orderId: string;
+  onSuccess: () => void;
+}) => {
+  const { language } = useLanguage();
+  const { toast } = useToast();
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [paymentStep, setPaymentStep] = useState<'input' | 'waiting' | 'checking'>('input');
+  const [checkoutRequestId, setCheckoutRequestId] = useState('');
+
+  const formatPrice = (price: number) => {
+    return new Intl.NumberFormat('en-TZ', {
+      style: 'currency',
+      currency: 'TZS',
+      minimumFractionDigits: 0,
+    }).format(price);
+  };
+
+  // Format phone number for display
+  const formatPhoneNumber = (phone: string) => {
+    // Remove any non-digit characters
+    const cleaned = phone.replace(/\D/g, '');
+    
+    // Add formatting for Tanzanian numbers
+    if (cleaned.length === 10 && cleaned.startsWith('0')) {
+      return cleaned.replace(/(\d{4})(\d{3})(\d{3})/, '$1 $2 $3');
+    } else if (cleaned.length === 12 && cleaned.startsWith('254')) {
+      return `+${cleaned.replace(/(\d{3})(\d{3})(\d{3})(\d{3})/, '$1 $2 $3 $4')}`;
+    }
+    return phone;
+  };
+
+  // M-Pesa payment mutation
+  const mpesaPaymentMutation = useMutation({
+    mutationFn: async ({ orderId, phoneNumber }: { orderId: string; phoneNumber: string }) => {
+      const response = await fetch('/api/mpesa/payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId, phoneNumber }),
+      });
+      
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.message);
+      }
+      
+      return response.json();
+    },
+    onSuccess: (data) => {
+      setCheckoutRequestId(data.checkoutRequestId);
+      setPaymentStep('waiting');
+      toast({
+        title: language === 'sw' ? 'Ombi la malipo limetumwa' : 'Payment request sent',
+        description: data.customerMessage || (language === 'sw' ? 'Angalia simu yako na uingie PIN ya M-Pesa' : 'Check your phone and enter your M-Pesa PIN'),
+      });
+      
+      // Start checking payment status after a short delay
+      setTimeout(() => {
+        setPaymentStep('checking');
+        checkPaymentStatus(data.checkoutRequestId);
+      }, 10000); // Wait 10 seconds before checking
+    },
+    onError: (error: any) => {
+      toast({
+        title: language === 'sw' ? 'Hitilafu ya M-Pesa' : 'M-Pesa Error',
+        description: error.message,
+        variant: 'destructive',
+      });
+      setPaymentStep('input');
+    },
+  });
+
+  // Check payment status
+  const checkPaymentStatus = async (requestId: string) => {
+    try {
+      const response = await fetch(`/api/mpesa/status/${requestId}`);
+      const data = await response.json();
+      
+      if (data.ResultCode === '0') {
+        // Payment successful
+        toast({
+          title: language === 'sw' ? 'Malipo yamefanikiwa!' : 'Payment successful!',
+          description: language === 'sw' ? 'Tiketi zako zimeshacreated' : 'Your tickets have been created',
+        });
+        onSuccess();
+      } else if (data.ResultCode && data.ResultCode !== '1032') {
+        // Payment failed (not timeout)
+        toast({
+          title: language === 'sw' ? 'Malipo yameshindwa' : 'Payment failed',
+          description: data.ResultDesc || (language === 'sw' ? 'Malipo hayakufanikiwa' : 'Payment was not successful'),
+          variant: 'destructive',
+        });
+        setPaymentStep('input');
+      } else {
+        // Still pending or timeout, check again
+        setTimeout(() => checkPaymentStatus(requestId), 5000);
+      }
+    } catch (error) {
+      console.error('Error checking payment status:', error);
+      setTimeout(() => checkPaymentStatus(requestId), 5000);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    
+    if (!phoneNumber.trim()) {
+      toast({
+        title: language === 'sw' ? 'Nambari ya simu inahitajika' : 'Phone number required',
+        description: language === 'sw' ? 'Tafadhali ingiza nambari ya simu yako' : 'Please enter your phone number',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setIsProcessing(true);
+    mpesaPaymentMutation.mutate({ orderId, phoneNumber });
+  };
+
+  const validatePhoneNumber = (phone: string) => {
+    const cleaned = phone.replace(/\D/g, '');
+    return cleaned.length >= 9 && (cleaned.startsWith('0') || cleaned.startsWith('254') || cleaned.startsWith('7') || cleaned.startsWith('1'));
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-6">
+      {paymentStep === 'input' && (
+        <>
+          <div className="bg-black/30 p-6 rounded-lg border border-gold-600/20">
+            <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
+              <Smartphone className="w-5 h-5 text-green-400" />
+              {language === 'sw' ? 'Lipa kwa M-Pesa' : 'Pay with M-Pesa'}
+            </h3>
+            
+            <div className="space-y-4">
+              <div>
+                <Label htmlFor="phoneNumber" className="text-gray-300">
+                  {language === 'sw' ? 'Nambari ya Simu' : 'Phone Number'}
+                </Label>
+                <Input
+                  id="phoneNumber"
+                  type="tel"
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  placeholder={language === 'sw' ? '0712345678' : '0712345678'}
+                  className="mt-1 bg-black/50 border-gold-600/30 text-white placeholder:text-gray-400"
+                  data-testid="input-phone-number"
+                />
+                <p className="text-xs text-gray-400 mt-1">
+                  {language === 'sw' ? 'Ingiza nambari ya M-Pesa' : 'Enter your M-Pesa number'}
+                </p>
+              </div>
+              
+              <div className="bg-green-900/20 p-4 rounded-lg border border-green-600/20">
+                <div className="flex items-center gap-2 text-green-400 mb-2">
+                  <Check className="w-4 h-4" />
+                  <span className="text-sm font-medium">
+                    {language === 'sw' ? 'Malipo ya M-Pesa yamehakikishwa' : 'M-Pesa payment secured'}
+                  </span>
+                </div>
+                <p className="text-xs text-green-300">
+                  {language === 'sw' 
+                    ? 'Utapokea ujumbe wa kuhakikisha malipo kwenye simu yako'
+                    : 'You will receive a payment confirmation message on your phone'
+                  }
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="border-t border-gold-600/20 pt-6">
+            <div className="flex justify-between items-center mb-4">
+              <span className="text-gray-300">
+                {language === 'sw' ? `Tiketi ${ticketQuantity}` : `${ticketQuantity} Ticket${ticketQuantity > 1 ? 's' : ''}`}
+              </span>
+              <span className="text-white font-semibold">
+                {formatPrice(totalAmount)}
+              </span>
+            </div>
+            
+            <Button
+              type="submit"
+              disabled={isProcessing || !validatePhoneNumber(phoneNumber)}
+              className="w-full bg-green-600 hover:bg-green-700 text-white py-3"
+              data-testid="button-mpesa-pay"
+            >
+              <Smartphone className="w-5 h-5 mr-2" />
+              {isProcessing
+                ? (language === 'sw' ? 'Inatuma ombi...' : 'Sending request...')
+                : (language === 'sw' ? `Lipa ${formatPrice(totalAmount)} kwa M-Pesa` : `Pay ${formatPrice(totalAmount)} via M-Pesa`)
+              }
+            </Button>
+          </div>
+        </>
+      )}
+
+      {paymentStep === 'waiting' && (
+        <div className="bg-blue-900/20 p-6 rounded-lg border border-blue-600/20 text-center">
+          <Smartphone className="w-12 h-12 text-blue-400 mx-auto mb-4" />
+          <h3 className="text-lg font-semibold text-white mb-2">
+            {language === 'sw' ? 'Angalia simu yako' : 'Check your phone'}
+          </h3>
+          <p className="text-blue-300 mb-4">
+            {language === 'sw' 
+              ? `Umepokea ujumbe kwenye ${formatPhoneNumber(phoneNumber)}. Fuata maagizo ili kumaliza malipo.`
+              : `You should receive a message on ${formatPhoneNumber(phoneNumber)}. Follow the instructions to complete payment.`
+            }
+          </p>
+          <div className="flex items-center justify-center gap-2 text-blue-400">
+            <Clock className="w-4 h-4 animate-pulse" />
+            <span className="text-sm">
+              {language === 'sw' ? 'Inasubiri uhakikisho...' : 'Waiting for confirmation...'}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {paymentStep === 'checking' && (
+        <div className="bg-yellow-900/20 p-6 rounded-lg border border-yellow-600/20 text-center">
+          <div className="animate-spin w-8 h-8 border-2 border-yellow-400 border-t-transparent rounded-full mx-auto mb-4"></div>
+          <h3 className="text-lg font-semibold text-white mb-2">
+            {language === 'sw' ? 'Inahakiki malipo...' : 'Checking payment...'}
+          </h3>
+          <p className="text-yellow-300">
+            {language === 'sw' 
+              ? 'Tafadhali subiri tukihakiki hali ya malipo yako'
+              : 'Please wait while we verify your payment status'
+            }
+          </p>
+        </div>
+      )}
     </form>
   );
 };
@@ -470,15 +711,48 @@ export default function PurchaseTicket() {
                       </Button>
                     </>
                   ) : (
-                    /* Stripe Payment Form */
-                    <Elements stripe={stripePromise} options={{ clientSecret }}>
-                      <PurchaseForm
-                        event={event}
-                        ticketQuantity={ticketQuantity}
-                        totalAmount={totalAmount}
-                        onSuccess={handlePaymentSuccess}
-                      />
-                    </Elements>
+                    /* Payment Method Selection */
+                    <Tabs defaultValue="mpesa" className="w-full">
+                      <TabsList className="grid w-full grid-cols-2 bg-black/50 border-gold-600/30">
+                        <TabsTrigger 
+                          value="mpesa" 
+                          className="flex items-center gap-2 data-[state=active]:bg-green-600 data-[state=active]:text-white"
+                          data-testid="tab-mpesa"
+                        >
+                          <Smartphone className="w-4 h-4" />
+                          M-Pesa
+                        </TabsTrigger>
+                        <TabsTrigger 
+                          value="card" 
+                          className="flex items-center gap-2 data-[state=active]:bg-blue-600 data-[state=active]:text-white"
+                          data-testid="tab-stripe"
+                        >
+                          <CreditCard className="w-4 h-4" />
+                          {language === 'sw' ? 'Kadi' : 'Card'}
+                        </TabsTrigger>
+                      </TabsList>
+                      
+                      <TabsContent value="mpesa" className="mt-6">
+                        <MPesaForm
+                          event={event}
+                          ticketQuantity={ticketQuantity}
+                          totalAmount={totalAmount}
+                          orderId={orderId}
+                          onSuccess={() => setLocation('/my-tickets')}
+                        />
+                      </TabsContent>
+                      
+                      <TabsContent value="card" className="mt-6">
+                        <Elements stripe={stripePromise} options={{ clientSecret }}>
+                          <PurchaseForm
+                            event={event}
+                            ticketQuantity={ticketQuantity}
+                            totalAmount={totalAmount}
+                            onSuccess={handlePaymentSuccess}
+                          />
+                        </Elements>
+                      </TabsContent>
+                    </Tabs>
                   )}
                 </CardContent>
               </Card>

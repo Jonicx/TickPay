@@ -38,7 +38,6 @@ export default function Navigation({ className = '' }: NavigationProps) {
       { href: '/events', label: t('nav.events') },
       { href: '/how-to-sell', label: t('nav.howToSell') },
       { href: '/about', label: t('nav.about') },
-      { href: '/contact', label: t('nav.contact') },
     ];
     const translatedPrivate = [
       { href: '/my-tickets', label: t('nav.myTickets') },

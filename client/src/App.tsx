@@ -13,7 +13,6 @@ import EventDetails from "@/pages/EventDetails";
 import MyTickets from "@/pages/MyTickets";
 import Payment from "@/pages/Payment";
 import About from "@/pages/About";
-import Contact from "@/pages/Contact";
 import HowToSell from "@/pages/HowToSell";
 import NotFound from "@/pages/not-found";
 
@@ -25,7 +24,6 @@ function Router() {
       <Route path="/events/:id" component={EventDetails} />
       <Route path="/how-to-sell" component={HowToSell} />
       <Route path="/about" component={About} />
-      <Route path="/contact" component={Contact} />
       <Route path="/my-tickets" component={MyTickets} />
       <Route path="/payment/:id" component={Payment} />
       {/* Fallback to 404 */}

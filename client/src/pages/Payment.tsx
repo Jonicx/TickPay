@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useParams, Link, useLocation } from 'wouter';
+import { useQuery } from '@tanstack/react-query';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,8 +8,8 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import StarParticleBackground from '@/components/StarParticleBackground';
-import { ArrowLeft, CreditCard, Calendar, MapPin, Shield, Check } from 'lucide-react';
-import { mockEvents } from '@shared/data';
+import { ArrowLeft, CreditCard, Calendar, MapPin, Shield, Check, Loader2 } from 'lucide-react';
+import type { Event } from '@shared/schema';
 
 export default function Payment() {
   const { t } = useLanguage();
@@ -17,10 +18,29 @@ export default function Payment() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentSuccess, setPaymentSuccess] = useState(false);
   
-  // TODO: remove mock functionality - get event from API
-  const event = mockEvents.find(e => e.id === id);
+  // Fetch event data from API
+  const { data: event, isLoading, error } = useQuery<Event>({
+    queryKey: ['/api/events', id],
+    enabled: !!id,
+  });
   
-  if (!event) {
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-background text-foreground overflow-hidden relative">
+        <StarParticleBackground />
+        <div className="relative py-16 px-4 z-10">
+          <div className="max-w-4xl mx-auto flex items-center justify-center">
+            <div className="flex items-center space-x-2">
+              <Loader2 className="w-6 h-6 animate-spin text-primary" />
+              <span className="text-muted-foreground">{t('payment.loading')}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !event) {
     return (
       <div className="min-h-screen bg-background text-foreground overflow-hidden relative">
         <StarParticleBackground />
@@ -41,16 +61,18 @@ export default function Payment() {
     );
   }
 
-  const formatPrice = (price: number) => {
+  const formatPrice = (price: string | number) => {
+    const numPrice = typeof price === 'string' ? parseFloat(price) : price;
     return new Intl.NumberFormat('en-TZ', {
       style: 'currency',
       currency: 'TZS',
       minimumFractionDigits: 0,
-    }).format(price);
+    }).format(numPrice);
   };
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('en-US', {
+  const formatDate = (date: Date | string) => {
+    const dateObj = typeof date === 'string' ? new Date(date) : date;
+    return dateObj.toLocaleDateString('en-US', {
       weekday: 'short',
       month: 'short',
       day: 'numeric',
@@ -59,11 +81,16 @@ export default function Payment() {
   };
 
   const handlePayment = async () => {
-    console.log('Payment triggered for event:', event.id); // TODO: remove mock functionality
+    if (!event) return;
+    
+    console.log('Payment triggered for event:', event.id);
     setIsProcessing(true);
     
-    // Simulate payment processing
-    setTimeout(() => {
+    try {
+      // TODO: Implement real payment processing
+      // For now, simulate payment processing
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      
       setIsProcessing(false);
       setPaymentSuccess(true);
       
@@ -71,7 +98,11 @@ export default function Payment() {
       setTimeout(() => {
         setLocation('/my-tickets');
       }, 2000);
-    }, 2000);
+    } catch (error) {
+      console.error('Payment failed:', error);
+      setIsProcessing(false);
+      // TODO: Show error message to user
+    }
   };
 
   if (paymentSuccess) {
@@ -210,12 +241,14 @@ export default function Payment() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="flex items-start space-x-4">
-                  <img
-                    src={event.image}
-                    alt={event.title}
-                    className="w-20 h-20 object-cover rounded-lg"
-                    data-testid={`img-payment-event-${event.id}`}
-                  />
+                  {event.imageUrl && (
+                    <img
+                      src={event.imageUrl}
+                      alt={event.title}
+                      className="w-20 h-20 object-cover rounded-lg"
+                      data-testid={`img-payment-event-${event.id}`}
+                    />
+                  )}
                   <div className="flex-1">
                     <h3 className="font-semibold text-foreground" data-testid={`text-payment-event-title-${event.id}`}>
                       {event.title}
@@ -260,7 +293,7 @@ export default function Payment() {
                   <div className="flex justify-between font-semibold text-lg border-t pt-2">
                     <span className="text-foreground">{t('payment.summary.total')}</span>
                     <span className="text-primary" data-testid={`text-payment-total-${event.id}`}>
-                      {formatPrice(event.price + 2000)}
+                      {formatPrice(parseFloat(event.price) + 2000)}
                     </span>
                   </div>
                 </div>

@@ -341,8 +341,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
-      if (sortBy && typeof sortBy === 'string' && ['date', 'price', 'title'].includes(sortBy)) {
-        filters.sortBy = sortBy as 'date' | 'price' | 'title';
+      if (sortBy && typeof sortBy === 'string' && ['date', 'price', 'title', 'popularity'].includes(sortBy)) {
+        filters.sortBy = sortBy as 'date' | 'price' | 'title' | 'popularity';
       }
       
       if (sortOrder && typeof sortOrder === 'string' && ['asc', 'desc'].includes(sortOrder)) {
@@ -357,12 +357,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       filters.limit = limitNum;
 
       const result = await storage.searchEvents(filters);
+      const totalPages = Math.ceil(result.total / limitNum);
       
       res.json({
-        ...result,
+        events: result.events,
+        total: result.total,
+        hasMore: result.hasMore,
         page: pageNum,
         limit: limitNum,
-        totalPages: Math.ceil(result.total / limitNum)
+        totalPages
       });
     } catch (error) {
       console.error("Error searching events:", error);

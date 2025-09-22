@@ -32,7 +32,7 @@ export interface IStorage {
     maxPrice?: number;
     startDate?: Date;
     endDate?: Date;
-    sortBy?: 'date' | 'price' | 'title';
+    sortBy?: 'date' | 'price' | 'title' | 'popularity';
     sortOrder?: 'asc' | 'desc';
     limit?: number;
     offset?: number;
@@ -238,7 +238,7 @@ export class DatabaseStorage implements IStorage {
     maxPrice?: number;
     startDate?: Date;
     endDate?: Date;
-    sortBy?: 'date' | 'price' | 'title';
+    sortBy?: 'date' | 'price' | 'title' | 'popularity';
     sortOrder?: 'asc' | 'desc';
     limit?: number;
     offset?: number;
@@ -319,6 +319,11 @@ export class DatabaseStorage implements IStorage {
       orderByClause = sortOrder === 'asc' 
         ? asc(events.title)
         : desc(events.title);
+    } else if (sortBy === 'popularity') {
+      // Sort by tickets sold (total tickets - available tickets)
+      orderByClause = sortOrder === 'asc'
+        ? sql`(${events.totalTickets} - ${events.availableTickets}) ASC`
+        : sql`(${events.totalTickets} - ${events.availableTickets}) DESC`;
     } else { // sortBy === 'date'
       orderByClause = sortOrder === 'asc' 
         ? asc(events.date)

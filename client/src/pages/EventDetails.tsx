@@ -117,7 +117,7 @@ export default function EventDetails() {
         <div className="text-center mb-8">
           <Badge variant="outline" className="mb-4 bg-yellow-400/10 text-yellow-400 border-yellow-400/20 px-4 py-2" data-testid="badge-event-details-tagline">
             <Star className="w-4 h-4 mr-2" />
-{t('eventDetails.premiumExperience')}
+            {t('eventDetails.premiumExperience')}
           </Badge>
         </div>
 
@@ -229,7 +229,7 @@ export default function EventDetails() {
               <CardHeader>
                 <CardTitle className="flex items-center">
                   <MapPin className="w-5 h-5 mr-2 text-primary" />
-{t('eventDetails.eventLocation')}
+                  {t('eventDetails.eventLocation')}
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -248,7 +248,7 @@ export default function EventDetails() {
             <Card className="sticky top-24">
               <CardHeader>
                 <CardTitle className="text-2xl text-foreground">
-{t('eventDetails.bookYourTicket')}
+                  {t('eventDetails.bookYourTicket')}
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -262,12 +262,12 @@ export default function EventDetails() {
                 <Link href={`/payment/${event.id}`} className="w-full" data-testid={`link-book-ticket-${event.id}`}>
                   <Button className="w-full" size="lg" onClick={handleBookTicket}>
                     <Users className="w-5 h-5 mr-2" />
-{t('eventDetails.bookNow')}
+                    {t('eventDetails.bookNow')}
                   </Button>
                 </Link>
                 
                 <p className="text-xs text-muted-foreground text-center">
-{t('eventDetails.securePayment')}
+                  {t('eventDetails.securePayment')}
                 </p>
               </CardContent>
             </Card>
@@ -297,7 +297,7 @@ export default function EventDetails() {
                   data-testid={`button-3d-preview-${event.id}`}
                 >
                   <Ticket className="w-4 h-4 mr-2" />
-{t('eventDetails.view3DPreview')}
+                  {t('eventDetails.view3DPreview')}
                 </Button>
                 <p className="text-sm text-muted-foreground">
                   {t('eventDetails.qrCodeMessage')}

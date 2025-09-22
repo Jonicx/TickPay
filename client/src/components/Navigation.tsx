@@ -15,7 +15,7 @@ interface NavigationProps {
 export default function Navigation({ className = '' }: NavigationProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [location] = useLocation();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   
   const { user, isAuthenticated, logout } = useAuth();
   
@@ -29,6 +29,7 @@ export default function Navigation({ className = '' }: NavigationProps) {
     ];
     const translatedPrivate = [
       { href: '/my-tickets', label: t('nav.myTickets') },
+      { href: '/manage-events', label: language === 'sw' ? 'Simamia Matukio' : 'Manage Events' },
     ];
     
     return isAuthenticated ? [...translatedPublic, ...translatedPrivate] : translatedPublic;

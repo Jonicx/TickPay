@@ -172,6 +172,14 @@ export const insertEventSchema = createInsertSchema(events).omit({
   availableTickets: true,
   createdAt: true,
   updatedAt: true,
+}).extend({
+  date: z.coerce.date().refine(d => !isNaN(d.getTime()), { message: "Invalid date" }),
+  time: z.string().regex(/^\d{2}:\d{2}$/, "Time must be in HH:MM format"),
+  price: z.string().refine((val) => {
+    const num = parseFloat(val);
+    return !isNaN(num) && num > 0;
+  }, "Price must be a positive number"),
+  totalTickets: z.number().int().positive("Total tickets must be a positive integer"),
 });
 
 export const insertTicketSchema = createInsertSchema(tickets).omit({

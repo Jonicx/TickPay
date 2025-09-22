@@ -17,6 +17,9 @@ import About from "@/pages/About";
 import HowToSell from "@/pages/HowToSell";
 import Login from "@/pages/Login";
 import Register from "@/pages/Register";
+import CreateEvent from "@/pages/CreateEvent";
+import EditEvent from "@/pages/EditEvent";
+import ManageEvents from "@/pages/ManageEvents";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -31,6 +34,9 @@ function Router() {
       <Route path="/payment/:id" component={Payment} />
       <Route path="/login" component={Login} />
       <Route path="/register" component={Register} />
+      <Route path="/create-event" component={CreateEvent} />
+      <Route path="/edit-event/:id" component={EditEvent} />
+      <Route path="/manage-events" component={ManageEvents} />
       {/* Fallback to 404 */}
       <Route component={NotFound} />
     </Switch>

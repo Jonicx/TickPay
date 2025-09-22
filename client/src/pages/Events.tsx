@@ -6,9 +6,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import StarParticleBackground from '@/components/StarParticleBackground';
-import { Search, Filter, Calendar, MapPin, Users, ShoppingCart } from 'lucide-react';
+import EventCard from '@/components/EventCard';
+import { Search, Filter } from 'lucide-react';
 import type { Event } from '@shared/schema';
 
 const categories = ['All', 'Music', 'Sports', 'Food', 'Comedy', 'Business'] as const;
@@ -133,111 +133,11 @@ export default function Events() {
         ) : filteredEvents.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" data-testid="grid-events">
             {filteredEvents.map((event) => (
-              <Card key={event.id} className="bg-card/90 backdrop-blur-sm border-card-border hover-elevate" data-testid={`card-event-${event.id}`}>
-                <CardHeader className="p-0">
-                  {event.imageUrl && (
-                    <img
-                      src={event.imageUrl}
-                      alt={event.title}
-                      className="w-full h-48 object-cover rounded-t-lg"
-                      data-testid={`img-event-${event.id}`}
-                    />
-                  )}
-                  {!event.imageUrl && (
-                    <div className="w-full h-48 bg-gray-700 rounded-t-lg flex items-center justify-center">
-                      <Calendar className="w-12 h-12 text-gray-400" />
-                    </div>
-                  )}
-                </CardHeader>
-                
-                <CardContent className="p-6">
-                  <div className="flex items-start justify-between mb-3">
-                    <h3 className="font-semibold text-lg text-foreground line-clamp-2" data-testid={`text-event-title-${event.id}`}>
-                      {event.title}
-                    </h3>
-                    <Badge variant="secondary" className="ml-2 flex-shrink-0" data-testid={`badge-event-category-${event.id}`}>
-                      {event.category}
-                    </Badge>
-                  </div>
-                  
-                  {event.description && (
-                    <p className="text-muted-foreground text-sm mb-4 line-clamp-2" data-testid={`text-event-description-${event.id}`}>
-                      {event.description}
-                    </p>
-                  )}
-                  
-                  <div className="space-y-2 text-sm text-muted-foreground">
-                    <div className="flex items-center">
-                      <Calendar className="w-4 h-4 mr-2 text-primary" />
-                      <span data-testid={`text-event-date-${event.id}`}>
-                        {formatDate(event.date)} - {event.time}
-                      </span>
-                    </div>
-                    
-                    <div className="flex items-center">
-                      <MapPin className="w-4 h-4 mr-2 text-primary" />
-                      <span data-testid={`text-event-location-${event.id}`}>
-                        {event.venue}, {event.location}
-                      </span>
-                    </div>
-                    
-                    <div className="flex items-center">
-                      <Users className="w-4 h-4 mr-2 text-primary" />
-                      <span data-testid={`text-event-tickets-${event.id}`}>
-                        {event.availableTickets > 0 
-                          ? (language === 'sw' 
-                              ? `Tiketi ${event.availableTickets} zinapatikana`
-                              : `${event.availableTickets} tickets available`
-                            )
-                          : (language === 'sw' ? 'Tiketi zimeisha' : 'Sold out')
-                        }
-                      </span>
-                    </div>
-                  </div>
-                  
-                  <div className="mt-4 pt-4 border-t border-border/50">
-                    <div className="flex items-center justify-between">
-                      <span className="text-lg font-bold text-gold-400" data-testid={`text-event-price-${event.id}`}>
-                        {formatPrice(event.price)}
-                      </span>
-                      <span className="text-sm text-muted-foreground">
-                        {language === 'sw' ? 'kwa tiketi' : 'per ticket'}
-                      </span>
-                    </div>
-                  </div>
-                </CardContent>
-                
-                <CardFooter className="p-6 pt-0 flex gap-2">
-                  <Link href={`/events/${event.id}`} className="flex-1">
-                    <Button variant="outline" className="w-full" data-testid={`button-view-${event.id}`}>
-                      {language === 'sw' ? 'Ona Zaidi' : 'View Details'}
-                    </Button>
-                  </Link>
-                  
-                  {isAuthenticated ? (
-                    <Link href={`/purchase/${event.id}`} className="flex-1">
-                      <Button 
-                        className="w-full bg-gold-600 hover:bg-gold-700 text-black font-semibold"
-                        disabled={event.availableTickets <= 0}
-                        data-testid={`button-buy-${event.id}`}
-                      >
-                        <ShoppingCart className="w-4 h-4 mr-2" />
-                        {event.availableTickets > 0 
-                          ? (language === 'sw' ? 'Nunua' : 'Buy')
-                          : (language === 'sw' ? 'Zimeisha' : 'Sold Out')
-                        }
-                      </Button>
-                    </Link>
-                  ) : (
-                    <Link href="/login" className="flex-1">
-                      <Button className="w-full bg-gold-600 hover:bg-gold-700 text-black font-semibold" data-testid={`button-login-buy-${event.id}`}>
-                        <ShoppingCart className="w-4 h-4 mr-2" />
-                        {language === 'sw' ? 'Ingia ili Ununue' : 'Login to Buy'}
-                      </Button>
-                    </Link>
-                  )}
-                </CardFooter>
-              </Card>
+              <EventCard 
+                key={event.id} 
+                event={event} 
+                showPurchaseButton={true}
+              />
             ))}
           </div>
         ) : (

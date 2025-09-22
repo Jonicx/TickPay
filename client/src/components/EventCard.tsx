@@ -4,24 +4,31 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import MoodRing from '@/components/MoodRing';
-import { Calendar, Clock, MapPin, Users, Cloud, Sun, CloudRain, Zap, User } from 'lucide-react';
-import type { Event } from '@shared/data';
+import { useAuth } from '@/contexts/AuthContext';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { Calendar, Clock, MapPin, Users, Cloud, Sun, CloudRain, Zap, User, ShoppingCart } from 'lucide-react';
+import type { Event } from '@shared/schema';
 
 interface EventCardProps {
   event: Event;
   className?: string;
+  showPurchaseButton?: boolean;
 }
 
-export default function EventCard({ event, className = '' }: EventCardProps) {
-  const formatPrice = (price: number) => {
+export default function EventCard({ event, className = '', showPurchaseButton = false }: EventCardProps) {
+  const { isAuthenticated } = useAuth();
+  const { language } = useLanguage();
+  
+  const formatPrice = (price: string | number) => {
+    const numPrice = typeof price === 'string' ? parseFloat(price) : price;
     return new Intl.NumberFormat('en-TZ', {
       style: 'currency',
       currency: 'TZS',
       minimumFractionDigits: 0,
-    }).format(price);
+    }).format(numPrice);
   };
 
-  const formatDate = (dateString: string) => {
+  const formatDate = (dateString: Date | string) => {
     return new Date(dateString).toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
@@ -40,17 +47,23 @@ export default function EventCard({ event, className = '' }: EventCardProps) {
   };
 
   return (
-    <Card className={`group overflow-hidden bg-card/90 backdrop-blur-sm border-card-border relative ${className}`} data-testid={`card-event-${event.id}`}>
-      {/* Dynamic Mood Ring */}
-      <MoodRing mood={event.mood} />
+    <Card className={`group overflow-hidden bg-card/90 backdrop-blur-sm border-card-border relative hover-elevate ${className}`} data-testid={`card-event-${event.id}`}>
+      {/* Dynamic Mood Ring - use default mood for API events */}
+      <MoodRing mood="excited" />
       
       <div className="relative">
-        <img
-          src={event.image}
-          alt={event.title}
-          className="w-full h-48 object-cover"
-          data-testid={`img-event-${event.id}`}
-        />
+        {event.imageUrl ? (
+          <img
+            src={event.imageUrl}
+            alt={event.title}
+            className="w-full h-48 object-cover"
+            data-testid={`img-event-${event.id}`}
+          />
+        ) : (
+          <div className="w-full h-48 bg-gradient-to-br from-primary/20 to-gold-600/20 flex items-center justify-center">
+            <Calendar className="w-12 h-12 text-gold-400/60" />
+          </div>
+        )}
         <div className="absolute top-3 left-3">
           <Badge variant="secondary" className="bg-primary text-primary-foreground" data-testid={`badge-category-${event.id}`}>
             {event.category}
@@ -63,10 +76,25 @@ export default function EventCard({ event, className = '' }: EventCardProps) {
               {event.weather.temp}°C
             </Badge>
           )}
-          <Badge variant="outline" className="bg-yellow-400/90 text-yellow-900 border-yellow-500" data-testid={`badge-price-${event.id}`}>
+          <Badge variant="outline" className="bg-gold-400/90 text-black border-gold-500 font-semibold" data-testid={`badge-price-${event.id}`}>
             {formatPrice(event.price)}
           </Badge>
         </div>
+        {/* Availability indicator */}
+        {event.availableTickets <= 5 && event.availableTickets > 0 && (
+          <div className="absolute bottom-3 left-3">
+            <Badge variant="outline" className="bg-orange-500/90 text-white border-orange-600">
+              {language === 'sw' ? `Zimesalia ${event.availableTickets}` : `Only ${event.availableTickets} left`}
+            </Badge>
+          </div>
+        )}
+        {event.availableTickets <= 0 && (
+          <div className="absolute bottom-3 left-3">
+            <Badge variant="outline" className="bg-red-500/90 text-white border-red-600">
+              {language === 'sw' ? 'Zimeisha' : 'Sold Out'}
+            </Badge>
+          </div>
+        )}
       </div>
       
       <CardContent className="p-4">
@@ -88,40 +116,69 @@ export default function EventCard({ event, className = '' }: EventCardProps) {
               {event.venue}, {event.location}
             </span>
           </div>
+          
+          <div className="flex items-center text-sm text-muted-foreground">
+            <Users className="w-4 h-4 mr-2 text-primary" />
+            <span data-testid={`text-tickets-${event.id}`}>
+              {event.availableTickets > 0 
+                ? (language === 'sw' 
+                    ? `Tiketi ${event.availableTickets} zinapatikana`
+                    : `${event.availableTickets} tickets available`
+                  )
+                : (language === 'sw' ? 'Tiketi zimeisha' : 'Sold out')
+              }
+            </span>
+          </div>
         </div>
       </CardContent>
       
       <CardFooter className="p-4 pt-0">
-        {/* Event Planner Info and Button sharing space evenly */}
-        <div className="flex items-center gap-3">
-          {/* Event Planner Info - takes half the space */}
-          <div className="flex items-center space-x-2 flex-1 p-2 bg-muted/30 rounded-lg min-w-0">
-            <Avatar className="w-7 h-7 flex-shrink-0">
-              <AvatarImage src={event.planner.avatar} alt={event.planner.name} />
-              <AvatarFallback>
-                <User className="w-3 h-3" />
-              </AvatarFallback>
-            </Avatar>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-medium text-foreground truncate" data-testid={`text-planner-${event.id}`}>
-                {event.planner.name}
-              </p>
-              {event.planner.company && (
-                <p className="text-xs text-muted-foreground truncate">
-                  {event.planner.company}
-                </p>
-              )}
-            </div>
-          </div>
-          
-          {/* View Button - takes half the space */}
-          <Link href={`/events/${event.id}`} className="flex-1" data-testid={`link-event-details-${event.id}`}>
+        {!showPurchaseButton ? (
+          /* Simple view button for homepage */
+          <Link href={`/events/${event.id}`} className="w-full" data-testid={`link-event-details-${event.id}`}>
             <Button className="w-full" size="sm">
               <Users className="w-3 h-3 mr-1" />
-              View
+              {language === 'sw' ? 'Ona' : 'View'}
             </Button>
           </Link>
-        </div>
+        ) : (
+          /* Full button layout for events page */
+          <div className="flex gap-2 w-full">
+            <Link href={`/events/${event.id}`} className="flex-1">
+              <Button variant="outline" className="w-full" size="sm" data-testid={`button-view-${event.id}`}>
+                {language === 'sw' ? 'Ona Zaidi' : 'View Details'}
+              </Button>
+            </Link>
+            
+            {isAuthenticated ? (
+              <Link href={`/purchase/${event.id}`} className="flex-1">
+                <Button 
+                  className="w-full bg-gold-600 hover:bg-gold-700 text-black font-semibold"
+                  size="sm"
+                  disabled={event.availableTickets <= 0}
+                  data-testid={`button-buy-${event.id}`}
+                >
+                  <ShoppingCart className="w-3 h-3 mr-1" />
+                  {event.availableTickets > 0 
+                    ? (language === 'sw' ? 'Nunua' : 'Buy')
+                    : (language === 'sw' ? 'Zimeisha' : 'Sold Out')
+                  }
+                </Button>
+              </Link>
+            ) : (
+              <Link href="/login" className="flex-1">
+                <Button 
+                  className="w-full bg-gold-600 hover:bg-gold-700 text-black font-semibold" 
+                  size="sm"
+                  data-testid={`button-login-buy-${event.id}`}
+                >
+                  <ShoppingCart className="w-3 h-3 mr-1" />
+                  {language === 'sw' ? 'Ingia' : 'Login'}
+                </Button>
+              </Link>
+            )}
+          </div>
+        )}
       </CardFooter>
     </Card>
   );

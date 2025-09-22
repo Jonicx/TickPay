@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import StarParticleBackground from '@/components/StarParticleBackground';
 import { Shield, Users, Calendar, Star, Heart, Globe, Mail, Phone, MapPin, Send, MessageCircle } from 'lucide-react';
 
 export default function About() {
@@ -92,7 +93,10 @@ export default function About() {
   ];
 
   return (
-    <div className="min-h-screen py-8 px-4">
+    <div className="min-h-screen bg-background text-foreground overflow-hidden relative">
+      {/* Enhanced Star Particle Background */}
+      <StarParticleBackground />
+      <div className="relative py-8 px-4 z-10">
       <div className="max-w-4xl mx-auto">
         {/* Header */}
         <div className="text-center mb-16">
@@ -370,6 +374,7 @@ export default function About() {
           </div>
         </div>
       </div>
+    </div>
     </div>
   );
 }

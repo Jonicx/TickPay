@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import EventCard from '@/components/EventCard';
+import StarParticleBackground from '@/components/StarParticleBackground';
 import { Search, Filter } from 'lucide-react';
 import { mockEvents, type Event } from '@shared/data';
 
@@ -37,7 +38,10 @@ export default function Events() {
   };
 
   return (
-    <div className="min-h-screen py-8 px-4">
+    <div className="min-h-screen bg-background text-foreground overflow-hidden relative">
+      {/* Enhanced Star Particle Background */}
+      <StarParticleBackground />
+      <div className="relative py-8 px-4 z-10">
       <div className="max-w-7xl mx-auto">
         {/* Header */}
         <div className="mb-12">
@@ -87,10 +91,7 @@ export default function Events() {
         {/* Results Count */}
         <div className="mb-6">
           <p className="text-muted-foreground" data-testid="text-results-count">
-            {t('events.showingResults', { 
-              filtered: filteredEvents.length, 
-              total: mockEvents.length 
-            })}
+{t('events.showingResults')} ({filteredEvents.length} of {mockEvents.length})
             {selectedCategory !== 'All' && (
               <Badge variant="secondary" className="ml-2">
                 {t(`events.categories.${selectedCategory.toLowerCase()}`)}
@@ -126,6 +127,7 @@ export default function Events() {
             </Button>
           </div>
         )}
+      </div>
       </div>
     </div>
   );

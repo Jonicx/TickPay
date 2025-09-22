@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import StarParticleBackground from '@/components/StarParticleBackground';
 import { ArrowLeft, CreditCard, Calendar, MapPin, Shield, Check } from 'lucide-react';
 import { mockEvents } from '@shared/data';
 
@@ -21,7 +22,9 @@ export default function Payment() {
   
   if (!event) {
     return (
-      <div className="min-h-screen py-16 px-4">
+      <div className="min-h-screen bg-background text-foreground overflow-hidden relative">
+        <StarParticleBackground />
+        <div className="relative py-16 px-4 z-10">
         <div className="max-w-4xl mx-auto text-center">
           <h1 className="text-2xl font-bold text-foreground mb-4" data-testid="text-event-not-found">
             {t('payment.eventNotFound')}
@@ -32,6 +35,7 @@ export default function Payment() {
               {t('payment.backToEvents')}
             </Button>
           </Link>
+        </div>
         </div>
       </div>
     );
@@ -72,7 +76,9 @@ export default function Payment() {
 
   if (paymentSuccess) {
     return (
-      <div className="min-h-screen py-16 px-4">
+      <div className="min-h-screen bg-background text-foreground overflow-hidden relative">
+        <StarParticleBackground />
+        <div className="relative py-16 px-4 z-10">
         <div className="max-w-2xl mx-auto text-center">
           <div className="mb-8">
             <div className="w-16 h-16 bg-primary rounded-full flex items-center justify-center mx-auto mb-4">
@@ -99,12 +105,15 @@ export default function Payment() {
             </Link>
           </div>
         </div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen py-8 px-4">
+    <div className="min-h-screen bg-background text-foreground overflow-hidden relative">
+      <StarParticleBackground />
+      <div className="relative py-8 px-4 z-10">
       <div className="max-w-4xl mx-auto">
         {/* Back Button */}
         <div className="mb-6">
@@ -259,6 +268,7 @@ export default function Payment() {
             </Card>
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

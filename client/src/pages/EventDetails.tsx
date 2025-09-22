@@ -7,6 +7,7 @@ import EventMap from '@/components/EventMap';
 import TicketPreview3D from '@/components/TicketPreview3D';
 import MoodRing from '@/components/MoodRing';
 import SmartNotification from '@/components/SmartNotification';
+import StarParticleBackground from '@/components/StarParticleBackground';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useSound } from '@/components/SoundPlayer';
 import { Calendar, Clock, MapPin, Users, Ticket, ArrowLeft, Star, Cloud, Sun, Truck } from 'lucide-react';
@@ -28,7 +29,9 @@ export default function EventDetails() {
   
   if (!event) {
     return (
-      <div className="min-h-screen py-16 px-4">
+      <div className="min-h-screen bg-background text-foreground overflow-hidden relative">
+        <StarParticleBackground />
+        <div className="relative py-16 px-4 z-10">
         <div className="max-w-4xl mx-auto text-center">
           <h1 className="text-2xl font-bold text-foreground mb-4" data-testid="text-event-not-found">
             {t('eventDetails.notFound')}
@@ -39,6 +42,7 @@ export default function EventDetails() {
               {t('eventDetails.backToEvents')}
             </Button>
           </Link>
+        </div>
         </div>
       </div>
     );
@@ -75,7 +79,9 @@ export default function EventDetails() {
 
   if (!event) {
     return (
-      <div className="min-h-screen py-16 px-4">
+      <div className="min-h-screen bg-background text-foreground overflow-hidden relative">
+        <StarParticleBackground />
+        <div className="relative py-16 px-4 z-10">
         <div className="max-w-4xl mx-auto text-center">
           <h1 className="text-2xl font-bold text-foreground mb-4" data-testid="text-event-not-found">
             {t('eventDetails.notFound')}
@@ -87,12 +93,15 @@ export default function EventDetails() {
             </Button>
           </Link>
         </div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen py-8 px-4">
+    <div className="min-h-screen bg-background text-foreground overflow-hidden relative">
+      <StarParticleBackground />
+      <div className="relative py-8 px-4 z-10">
       <div className="max-w-6xl mx-auto">
         {/* Back Button */}
         <div className="mb-8">
@@ -303,6 +312,7 @@ export default function EventDetails() {
           event={event}
           isVisible={show3DPreview}
         />
+      </div>
       </div>
     </div>
   );

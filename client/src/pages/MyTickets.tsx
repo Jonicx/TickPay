@@ -3,6 +3,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import TicketCard from '@/components/TicketCard';
+import StarParticleBackground from '@/components/StarParticleBackground';
 import { Ticket, Calendar, Plus } from 'lucide-react';
 import { mockTickets } from '@shared/data';
 
@@ -13,7 +14,9 @@ export default function MyTickets() {
   const userTickets = mockTickets;
 
   return (
-    <div className="min-h-screen py-8 px-4">
+    <div className="min-h-screen bg-background text-foreground overflow-hidden relative">
+      <StarParticleBackground />
+      <div className="relative py-8 px-4 z-10">
       <div className="max-w-4xl mx-auto">
         {/* Header */}
         <div className="flex items-center justify-between mb-12">
@@ -91,6 +94,7 @@ export default function MyTickets() {
             </ul>
           </div>
         )}
+      </div>
       </div>
     </div>
   );

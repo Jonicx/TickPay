@@ -7,6 +7,7 @@ import EventCard from '@/components/EventCard';
 import MoodFilters from '@/components/MoodFilters';
 import SmartNotification from '@/components/SmartNotification';
 import TicketPreview3D from '@/components/TicketPreview3D';
+import StarParticleBackground from '@/components/StarParticleBackground';
 import { useSound } from '@/components/SoundPlayer';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useGestures } from '@/hooks/useGestures';
@@ -92,7 +93,9 @@ export default function Home() {
   };
 
   return (
-    <div className="min-h-screen relative">
+    <div className="min-h-screen bg-background text-foreground overflow-hidden relative">
+      {/* Enhanced Star Particle Background */}
+      <StarParticleBackground />
       {/* 3D Ticket Preview Overlay */}
       {show3DPreview && previewEvent && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center">
@@ -114,7 +117,7 @@ export default function Home() {
       )}
       
       {/* Hero Section with Advanced Features */}
-      <section className="relative py-24 px-6">
+      <section className="relative py-24 px-6 z-10">
         <div className="max-w-4xl mx-auto text-center">
           <Badge 
             variant="outline" 
@@ -167,14 +170,14 @@ export default function Home() {
       </section>
 
       {/* Smart Notifications */}
-      <section className="py-8 px-6">
+      <section className="py-8 px-6 relative z-10">
         <div className="max-w-4xl mx-auto">
           <SmartNotification events={allEvents} />
         </div>
       </section>
 
       {/* Mood-Based Discovery */}
-      <section className="py-12 px-6">
+      <section className="py-12 px-6 relative z-10">
         <div className="max-w-6xl mx-auto">
           <MoodFilters 
             selectedMood={selectedMood} 
@@ -185,7 +188,7 @@ export default function Home() {
       </section>
 
       {/* Enhanced Featured Events Section */}
-      <section className="py-20 px-6">
+      <section className="py-20 px-6 relative z-10">
         <div className="max-w-6xl mx-auto">
           <div className="flex items-center justify-between mb-12">
             <div>
@@ -348,7 +351,7 @@ export default function Home() {
       </section>
 
       {/* Enhanced Stats with Local Pulse */}
-      <section className="py-20 px-6 bg-card/20 backdrop-blur-sm border-y border-border/20">
+      <section className="py-20 px-6 bg-card/20 backdrop-blur-sm border-y border-border/20 relative z-10">
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-12">
             <Badge variant="outline" className="mb-4 bg-yellow-400/10 text-yellow-400 border-yellow-400/20 px-4 py-2 animate-pulse" data-testid="badge-stats-tagline">

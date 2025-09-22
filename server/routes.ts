@@ -295,6 +295,44 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // GET /api/events/my-events - Get events organized by the authenticated user
+  app.get("/api/events/my-events", async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.session.userId) {
+        return res.status(401).json({
+          message: "Authentication required"
+        });
+      }
+      
+      const user = await storage.getUser(req.session.userId);
+      let events;
+      
+      if (user?.isAdmin) {
+        // Admins can see all events
+        events = await storage.getAllEvents();
+      } else {
+        // Regular users only see their own events
+        events = await storage.getEventsByOrganizer(req.session.userId);
+      }
+      
+      // Format for event selector
+      const eventOptions = events.map(event => ({
+        id: event.id,
+        title: event.title,
+        venue: event.venue,
+        date: event.date.toISOString(),
+        isActive: event.isActive
+      }));
+      
+      res.json(eventOptions);
+    } catch (error) {
+      console.error("Error fetching user events:", error);
+      res.status(500).json({ 
+        message: "Internal server error" 
+      });
+    }
+  });
+
   // GET /api/events/:id - Get single event
   app.get("/api/events/:id", async (req, res) => {
     try {
@@ -1365,6 +1403,167 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(attendees);
     } catch (error) {
       console.error("Error fetching organizer attendees:", error);
+      res.status(500).json({ 
+        message: "Internal server error" 
+      });
+    }
+  });
+
+  // QR Code validation and entry management routes
+  
+  // POST /api/qr/validate - Validate QR code and get ticket information (organizers/admins only)
+  app.post("/api/qr/validate", async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.session.userId) {
+        return res.status(401).json({
+          message: "Authentication required"
+        });
+      }
+      
+      // Validate request body with Zod
+      const requestSchema = z.object({
+        qrCode: z.string().min(1, "QR code is required"),
+        eventId: z.string().uuid("Valid event ID is required")
+      });
+      
+      const validationResult = requestSchema.safeParse(req.body);
+      if (!validationResult.success) {
+        return res.status(400).json({ 
+          message: "Invalid request data",
+          errors: validationResult.error.errors
+        });
+      }
+      
+      const { qrCode, eventId } = validationResult.data;
+      
+      // Check if user is admin or event organizer
+      const user = await storage.getUser(req.session.userId);
+      if (!user?.isAdmin) {
+        const event = await storage.getEvent(eventId);
+        if (!event || event.organizerId !== req.session.userId) {
+          return res.status(403).json({
+            message: "Not authorized to validate tickets for this event"
+          });
+        }
+      }
+      
+      const qrValidationResult = await storage.validateQRCode(qrCode);
+      
+      // Additional check: ensure ticket belongs to the specified event
+      if (qrValidationResult.valid && qrValidationResult.ticket?.eventId !== eventId) {
+        return res.json({
+          valid: false,
+          error: "Ticket does not belong to this event"
+        });
+      }
+      
+      res.json(qrValidationResult);
+    } catch (error) {
+      console.error("Error validating QR code:", error);
+      res.status(500).json({ 
+        message: "Internal server error" 
+      });
+    }
+  });
+
+  // POST /api/qr/entry - Mark ticket as used for entry (organizers/admins only)
+  app.post("/api/qr/entry", async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.session.userId) {
+        return res.status(401).json({
+          message: "Authentication required"
+        });
+      }
+      
+      // Validate request body with Zod
+      const requestSchema = z.object({
+        ticketId: z.string().uuid("Valid ticket ID is required"),
+        eventId: z.string().uuid("Valid event ID is required")
+      });
+      
+      const validationResult = requestSchema.safeParse(req.body);
+      if (!validationResult.success) {
+        return res.status(400).json({ 
+          message: "Invalid request data",
+          errors: validationResult.error.errors
+        });
+      }
+      
+      const { ticketId, eventId } = validationResult.data;
+      
+      // Check if user is admin or event organizer
+      const user = await storage.getUser(req.session.userId);
+      if (!user?.isAdmin) {
+        const event = await storage.getEvent(eventId);
+        if (!event || event.organizerId !== req.session.userId) {
+          return res.status(403).json({
+            message: "Not authorized to mark tickets for this event"
+          });
+        }
+      }
+      
+      // Verify ticket belongs to the event
+      const ticket = await storage.getTicket(ticketId);
+      if (!ticket || ticket.eventId !== eventId) {
+        return res.status(400).json({ 
+          success: false, 
+          message: "Ticket does not belong to this event" 
+        });
+      }
+      
+      const success = await storage.markTicketAsUsed(ticketId);
+      
+      if (success) {
+        res.json({ 
+          success: true, 
+          message: "Ticket marked as used successfully" 
+        });
+      } else {
+        res.status(400).json({ 
+          success: false, 
+          message: "Failed to mark ticket as used - ticket may already be used or invalid" 
+        });
+      }
+    } catch (error) {
+      console.error("Error marking ticket as used:", error);
+      res.status(500).json({ 
+        message: "Internal server error" 
+      });
+    }
+  });
+
+  // GET /api/events/:id/entry-stats - Get entry statistics for an event (organizers/admins only)
+  app.get("/api/events/:id/entry-stats", async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.session.userId) {
+        return res.status(401).json({
+          message: "Authentication required"
+        });
+      }
+      
+      const eventId = req.params.id;
+      
+      if (!eventId) {
+        return res.status(400).json({ 
+          message: "Event ID is required" 
+        });
+      }
+      
+      // Check if user is admin or event organizer
+      const user = await storage.getUser(req.session.userId);
+      if (!user?.isAdmin) {
+        const event = await storage.getEvent(eventId);
+        if (!event || event.organizerId !== req.session.userId) {
+          return res.status(403).json({
+            message: "Not authorized to view stats for this event"
+          });
+        }
+      }
+      
+      const stats = await storage.getEventEntryStats(eventId);
+      res.json(stats);
+    } catch (error) {
+      console.error("Error fetching entry stats:", error);
       res.status(500).json({ 
         message: "Internal server error" 
       });

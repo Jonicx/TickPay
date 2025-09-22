@@ -20,8 +20,10 @@ export interface IStorage {
   
   // Event methods
   getEvents(): Promise<Event[]>;
+  getAllEvents(): Promise<Event[]>;
   getEvent(id: string): Promise<Event | undefined>;
   getEventsByCategory(category: string): Promise<Event[]>;
+  getEventsByOrganizer(organizerId: string): Promise<Event[]>;
   createEvent(event: InsertEvent): Promise<Event>;
   updateEvent(id: string, event: Partial<InsertEvent>): Promise<Event | undefined>;
   deleteEvent(id: string): Promise<boolean>;
@@ -121,6 +123,38 @@ export interface IStorage {
     purchaseDate: string;
     seatNumber?: string;
   }[]>;
+
+  // Ticket methods
+  getTicket(ticketId: string): Promise<Ticket | undefined>;
+  
+  // QR Code validation methods
+  validateQRCode(qrCode: string): Promise<{
+    valid: boolean;
+    ticket?: {
+      id: string;
+      userId: string;
+      userName: string;
+      eventId: string;
+      eventTitle: string;
+      eventDate: string;
+      eventVenue: string;
+      seatNumber?: string;
+      purchasePrice: number;
+      status: string;
+      purchasedAt: string;
+      usedAt?: string;
+    };
+    error?: string;
+  }>;
+  
+  markTicketAsUsed(ticketId: string): Promise<boolean>;
+  
+  getEventEntryStats(eventId: string): Promise<{
+    totalTickets: number;
+    usedTickets: number;
+    activeTickets: number;
+    entryPercentage: number;
+  }>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -158,9 +192,19 @@ export class DatabaseStorage implements IStorage {
     return await db.select().from(events).where(eq(events.isActive, true)).orderBy(asc(events.date));
   }
 
+  async getAllEvents(): Promise<Event[]> {
+    return await db.select().from(events).orderBy(asc(events.date));
+  }
+
   async getEvent(id: string): Promise<Event | undefined> {
     const [event] = await db.select().from(events).where(eq(events.id, id));
     return event || undefined;
+  }
+
+  async getEventsByOrganizer(organizerId: string): Promise<Event[]> {
+    return await db.select().from(events)
+      .where(eq(events.organizerId, organizerId))
+      .orderBy(asc(events.date));
   }
 
   async getEventsByCategory(category: string): Promise<Event[]> {
@@ -322,6 +366,202 @@ export class DatabaseStorage implements IStorage {
       .where(eq(payments.transactionId, transactionId))
       .returning();
     return payment || undefined;
+  }
+
+  // Ticket methods
+  async getTicket(ticketId: string): Promise<Ticket | undefined> {
+    const [ticket] = await db.select().from(tickets).where(eq(tickets.id, ticketId));
+    return ticket || undefined;
+  }
+
+  // QR Code validation methods
+  async validateQRCode(qrCode: string): Promise<{
+    valid: boolean;
+    ticket?: {
+      id: string;
+      userId: string;
+      userName: string;
+      eventId: string;
+      eventTitle: string;
+      eventDate: string;
+      eventVenue: string;
+      seatNumber?: string;
+      purchasePrice: number;
+      status: string;
+      purchasedAt: string;
+      usedAt?: string;
+    };
+    error?: string;
+  }> {
+    try {
+      // First, find the ticket by QR code
+      const result = await db
+        .select({
+          ticketId: tickets.id,
+          userId: tickets.userId,
+          userName: users.username,
+          eventId: tickets.eventId,
+          eventTitle: events.title,
+          eventDate: events.date,
+          eventVenue: events.venue,
+          seatNumber: tickets.seatNumber,
+          purchasePrice: tickets.purchasePrice,
+          status: tickets.status,
+          purchasedAt: tickets.purchasedAt,
+          usedAt: tickets.usedAt,
+        })
+        .from(tickets)
+        .innerJoin(users, eq(tickets.userId, users.id))
+        .innerJoin(events, eq(tickets.eventId, events.id))
+        .where(eq(tickets.qrCode, qrCode))
+        .limit(1);
+
+      if (result.length === 0) {
+        return {
+          valid: false,
+          error: "Invalid QR code - ticket not found"
+        };
+      }
+
+      const ticket = result[0];
+
+      // Check if ticket is already used
+      if (ticket.status === 'used') {
+        return {
+          valid: false,
+          ticket: {
+            id: ticket.ticketId,
+            userId: ticket.userId,
+            userName: ticket.userName,
+            eventId: ticket.eventId,
+            eventTitle: ticket.eventTitle,
+            eventDate: ticket.eventDate.toISOString(),
+            eventVenue: ticket.eventVenue,
+            seatNumber: ticket.seatNumber || undefined,
+            purchasePrice: parseFloat(ticket.purchasePrice),
+            status: ticket.status,
+            purchasedAt: ticket.purchasedAt.toISOString(),
+            usedAt: ticket.usedAt?.toISOString(),
+          },
+          error: "Ticket already used"
+        };
+      }
+
+      // Check if ticket is cancelled or refunded
+      if (ticket.status === 'cancelled' || ticket.status === 'refunded') {
+        return {
+          valid: false,
+          ticket: {
+            id: ticket.ticketId,
+            userId: ticket.userId,
+            userName: ticket.userName,
+            eventId: ticket.eventId,
+            eventTitle: ticket.eventTitle,
+            eventDate: ticket.eventDate.toISOString(),
+            eventVenue: ticket.eventVenue,
+            seatNumber: ticket.seatNumber || undefined,
+            purchasePrice: parseFloat(ticket.purchasePrice),
+            status: ticket.status,
+            purchasedAt: ticket.purchasedAt.toISOString(),
+            usedAt: ticket.usedAt?.toISOString(),
+          },
+          error: `Ticket is ${ticket.status}`
+        };
+      }
+
+      // Valid ticket
+      return {
+        valid: true,
+        ticket: {
+          id: ticket.ticketId,
+          userId: ticket.userId,
+          userName: ticket.userName,
+          eventId: ticket.eventId,
+          eventTitle: ticket.eventTitle,
+          eventDate: ticket.eventDate.toISOString(),
+          eventVenue: ticket.eventVenue,
+          seatNumber: ticket.seatNumber || undefined,
+          purchasePrice: parseFloat(ticket.purchasePrice),
+          status: ticket.status,
+          purchasedAt: ticket.purchasedAt.toISOString(),
+          usedAt: ticket.usedAt?.toISOString(),
+        }
+      };
+    } catch (error) {
+      console.error('Error validating QR code:', error);
+      return {
+        valid: false,
+        error: "Internal server error"
+      };
+    }
+  }
+
+  async markTicketAsUsed(ticketId: string): Promise<boolean> {
+    try {
+      const result = await db
+        .update(tickets)
+        .set({ 
+          status: 'used',
+          usedAt: new Date()
+        })
+        .where(and(
+          eq(tickets.id, ticketId),
+          eq(tickets.status, 'active')
+        ))
+        .returning({ id: tickets.id });
+
+      return result.length > 0;
+    } catch (error) {
+      console.error('Error marking ticket as used:', error);
+      return false;
+    }
+  }
+
+  async getEventEntryStats(eventId: string): Promise<{
+    totalTickets: number;
+    usedTickets: number;
+    activeTickets: number;
+    entryPercentage: number;
+  }> {
+    try {
+      const stats = await db
+        .select({
+          totalTickets: sql<number>`count(*)`,
+          usedTickets: sql<number>`count(case when ${tickets.status} = 'used' then 1 end)`,
+          activeTickets: sql<number>`count(case when ${tickets.status} = 'active' then 1 end)`,
+        })
+        .from(tickets)
+        .where(eq(tickets.eventId, eventId));
+
+      if (stats.length === 0) {
+        return {
+          totalTickets: 0,
+          usedTickets: 0,
+          activeTickets: 0,
+          entryPercentage: 0
+        };
+      }
+
+      const stat = stats[0];
+      const entryPercentage = stat.totalTickets > 0 
+        ? (stat.usedTickets / stat.totalTickets) * 100 
+        : 0;
+
+      return {
+        totalTickets: stat.totalTickets,
+        usedTickets: stat.usedTickets,
+        activeTickets: stat.activeTickets,
+        entryPercentage: parseFloat(entryPercentage.toFixed(2))
+      };
+    } catch (error) {
+      console.error('Error getting event entry stats:', error);
+      return {
+        totalTickets: 0,
+        usedTickets: 0,
+        activeTickets: 0,
+        entryPercentage: 0
+      };
+    }
   }
 
   // Calculator settings methods

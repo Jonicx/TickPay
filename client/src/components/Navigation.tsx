@@ -31,6 +31,7 @@ export default function Navigation({ className = '' }: NavigationProps) {
       { href: '/my-tickets', label: t('nav.myTickets') },
       { href: '/manage-events', label: language === 'sw' ? 'Simamia Matukio' : 'Manage Events' },
       { href: '/organizer', label: language === 'sw' ? 'Dashibodi ya Mpangaji' : 'Organizer Dashboard' },
+      { href: '/scanner', label: language === 'sw' ? 'Mchunguzi wa QR' : 'QR Scanner' },
     ];
     
     // Add admin dashboard for admin users

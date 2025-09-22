@@ -87,9 +87,24 @@ export default function Payment() {
     setIsProcessing(true);
     
     try {
-      // TODO: Implement real payment processing
-      // For now, simulate payment processing
-      await new Promise(resolve => setTimeout(resolve, 2000));
+      // Create real order via API
+      const response = await fetch(`/api/events/${event.id}/purchase`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          ticketQuantity: 1,
+          paymentMethod: 'card', // Could be mpesa, card, etc.
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error('Payment failed');
+      }
+
+      const result = await response.json();
+      console.log('Payment successful:', result);
       
       setIsProcessing(false);
       setPaymentSuccess(true);
@@ -102,6 +117,7 @@ export default function Payment() {
       console.error('Payment failed:', error);
       setIsProcessing(false);
       // TODO: Show error message to user
+      alert('Payment failed. Please try again.');
     }
   };
 

@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'wouter';
+import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
@@ -11,8 +12,8 @@ import StarParticleBackground from '@/components/StarParticleBackground';
 import { useSound } from '@/components/SoundPlayer';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useGestures } from '@/hooks/useGestures';
-import { Calendar, Star, Ticket, Zap, Sparkles, Heart, Music, Globe, Users, MapPin, TrendingUp, ArrowLeft, ArrowRight } from 'lucide-react';
-import { mockEvents, Event } from '@shared/data';
+import { Calendar, Star, Ticket, Zap, Sparkles, Heart, Music, Globe, Users, MapPin, TrendingUp, ArrowLeft, ArrowRight, Loader2 } from 'lucide-react';
+import type { Event } from '@shared/schema';
 
 export default function Home() {
   const { language, t } = useLanguage();
@@ -28,14 +29,32 @@ export default function Home() {
   const [previewEvent, setPreviewEvent] = useState<Event | null>(null);
   const [currentEventPage, setCurrentEventPage] = useState(0);
   
-  // TODO: remove mock functionality - get featured events from API
-  const allEvents = mockEvents;
+  // Fetch events from API - using database Event type
+  const { data: allEvents = [], isLoading } = useQuery<Event[]>({
+    queryKey: ['/api/events'],
+  });
   
-  // Filter events by mood if selected
+  // Add default properties for compatibility with UI components
+  const eventsWithDefaults = allEvents.map((event: any) => ({
+    ...event,
+    image: event.imageUrl || '',
+    mood: { energy: 'medium', vibe: 'social', intensity: 5 },
+    planner: { name: 'Event Organizer', avatar: '', company: '' }
+  }));
+  
+  // Filter events by category if selected (replacing mood filtering)
   const filteredEvents = useMemo(() => {
-    if (!selectedMood) return allEvents;
-    return allEvents.filter(event => event.mood.vibe === selectedMood);
-  }, [selectedMood]);
+    if (!selectedMood) return eventsWithDefaults;
+    // Map mood to categories for compatibility
+    const categoryMap: Record<string, string> = {
+      'energetic': 'Music',
+      'social': 'Sports', 
+      'cultural': 'Food',
+      'fun': 'Comedy'
+    };
+    const targetCategory = categoryMap[selectedMood];
+    return targetCategory ? eventsWithDefaults.filter((event: any) => event.category === targetCategory) : eventsWithDefaults;
+  }, [selectedMood, eventsWithDefaults]);
   
   // Pagination for mobile gesture browsing
   const eventsPerPage = 6;

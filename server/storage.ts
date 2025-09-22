@@ -511,11 +511,7 @@ export class DatabaseStorage implements IStorage {
     return payment || undefined;
   }
 
-  // Ticket methods
-  async getTicket(ticketId: string): Promise<Ticket | undefined> {
-    const [ticket] = await db.select().from(tickets).where(eq(tickets.id, ticketId));
-    return ticket || undefined;
-  }
+  // QR Code validation helper method
 
   // QR Code validation methods
   async validateQRCode(qrCode: string): Promise<{
@@ -583,7 +579,7 @@ export class DatabaseStorage implements IStorage {
             seatNumber: ticket.seatNumber || undefined,
             purchasePrice: parseFloat(ticket.purchasePrice),
             status: ticket.status,
-            purchasedAt: ticket.purchasedAt.toISOString(),
+            purchasedAt: ticket.purchasedAt?.toISOString() || new Date().toISOString(),
             usedAt: ticket.usedAt?.toISOString(),
           },
           error: "Ticket already used"
@@ -605,7 +601,7 @@ export class DatabaseStorage implements IStorage {
             seatNumber: ticket.seatNumber || undefined,
             purchasePrice: parseFloat(ticket.purchasePrice),
             status: ticket.status,
-            purchasedAt: ticket.purchasedAt.toISOString(),
+            purchasedAt: ticket.purchasedAt?.toISOString() || new Date().toISOString(),
             usedAt: ticket.usedAt?.toISOString(),
           },
           error: `Ticket is ${ticket.status}`
@@ -626,7 +622,7 @@ export class DatabaseStorage implements IStorage {
           seatNumber: ticket.seatNumber || undefined,
           purchasePrice: parseFloat(ticket.purchasePrice),
           status: ticket.status,
-          purchasedAt: ticket.purchasedAt.toISOString(),
+          purchasedAt: ticket.purchasedAt?.toISOString() || new Date().toISOString(),
           usedAt: ticket.usedAt?.toISOString(),
         }
       };
@@ -1059,7 +1055,7 @@ export class DatabaseStorage implements IStorage {
     const results = await db.select({
       userId: users.id,
       userName: sql<string>`COALESCE(${users.firstName} || ' ' || ${users.lastName}, ${users.username})`,
-      userEmail: users.email,
+      userEmail: sql<string>`COALESCE(${users.email}, '')`,
       eventId: events.id,
       eventTitle: events.title,
       ticketId: tickets.id,

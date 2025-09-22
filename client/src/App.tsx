@@ -20,6 +20,7 @@ import Register from "@/pages/Register";
 import CreateEvent from "@/pages/CreateEvent";
 import EditEvent from "@/pages/EditEvent";
 import ManageEvents from "@/pages/ManageEvents";
+import PurchaseTicket from "@/pages/PurchaseTicket";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -37,6 +38,7 @@ function Router() {
       <Route path="/create-event" component={CreateEvent} />
       <Route path="/edit-event/:id" component={EditEvent} />
       <Route path="/manage-events" component={ManageEvents} />
+      <Route path="/purchase/:id" component={PurchaseTicket} />
       {/* Fallback to 404 */}
       <Route component={NotFound} />
     </Switch>

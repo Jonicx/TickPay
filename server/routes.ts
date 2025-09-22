@@ -1,10 +1,20 @@
 import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertCalculatorSettingsSchema, insertUserSchema, insertEventSchema, type User, type Event } from "@shared/schema";
+import { insertCalculatorSettingsSchema, insertUserSchema, insertEventSchema, insertOrderSchema, insertTicketSchema, type User, type Event, type Order, type Ticket } from "@shared/schema";
 import { z } from "zod";
 import bcrypt from "bcrypt";
 import { randomBytes } from "crypto";
+import Stripe from "stripe";
+import QRCode from "qrcode";
+
+// Initialize Stripe - referencing javascript_stripe integration
+if (!process.env.STRIPE_SECRET_KEY) {
+  throw new Error('Missing required Stripe secret: STRIPE_SECRET_KEY');
+}
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
+  apiVersion: "2025-08-27.basil",
+});
 
 // Extend Request to include session
 interface AuthenticatedRequest extends Request {
@@ -395,6 +405,283 @@ export async function registerRoutes(app: Express): Promise<Server> {
       console.error("Error deleting event:", error);
       res.status(500).json({ 
         message: "Internal server error" 
+      });
+    }
+  });
+
+  // Ticket and Order API routes
+  
+  // POST /api/events/:id/purchase - Create order and initiate payment for tickets
+  app.post("/api/events/:id/purchase", async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      // Check authentication
+      if (!req.session.userId) {
+        return res.status(401).json({
+          message: "Authentication required"
+        });
+      }
+
+      const { id: eventId } = req.params;
+      const { ticketQuantity } = req.body;
+
+      // Validate input
+      if (!ticketQuantity || ticketQuantity < 1) {
+        return res.status(400).json({
+          message: "Invalid ticket quantity"
+        });
+      }
+
+      // Get event details
+      const event = await storage.getEvent(eventId);
+      if (!event) {
+        return res.status(404).json({
+          message: "Event not found"
+        });
+      }
+
+      // Check if enough tickets are available
+      if (event.availableTickets < ticketQuantity) {
+        return res.status(400).json({
+          message: `Only ${event.availableTickets} tickets available`
+        });
+      }
+
+      // Calculate total amount (price is stored as string, convert to number)
+      const pricePerTicket = parseFloat(event.price);
+      const totalAmount = pricePerTicket * ticketQuantity;
+
+      // Create order
+      const order = await storage.createOrder({
+        userId: req.session.userId,
+        eventId,
+        totalAmount: totalAmount.toString(),
+        ticketQuantity,
+        status: "pending",
+        paymentMethod: "stripe"
+      });
+
+      // Create Stripe PaymentIntent - referencing javascript_stripe integration
+      const paymentIntent = await stripe.paymentIntents.create({
+        amount: Math.round(totalAmount * 100), // Convert to cents for Stripe
+        currency: "tzs", // Tanzanian Shilling
+        metadata: {
+          orderId: order.id,
+          eventId,
+          userId: req.session.userId,
+          ticketQuantity: ticketQuantity.toString()
+        }
+      });
+
+      res.status(201).json({
+        orderId: order.id,
+        clientSecret: paymentIntent.client_secret,
+        totalAmount,
+        ticketQuantity
+      });
+    } catch (error) {
+      console.error("Error creating order:", error);
+      res.status(500).json({
+        message: "Internal server error"
+      });
+    }
+  });
+
+  // POST /api/orders/:id/complete - Complete order and create tickets after successful payment
+  app.post("/api/orders/:id/complete", async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      // Check authentication
+      if (!req.session.userId) {
+        return res.status(401).json({
+          message: "Authentication required"
+        });
+      }
+
+      const { id: orderId } = req.params;
+      const { paymentIntentId } = req.body;
+
+      // Get order
+      const order = await storage.getOrder(orderId);
+      if (!order) {
+        return res.status(404).json({
+          message: "Order not found"
+        });
+      }
+
+      // Verify order belongs to user
+      if (order.userId !== req.session.userId) {
+        return res.status(403).json({
+          message: "Not authorized to complete this order"
+        });
+      }
+
+      // Check if order is already completed
+      if (order.status === "completed") {
+        return res.status(400).json({
+          message: "Order already completed"
+        });
+      }
+
+      // Verify payment with Stripe
+      const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
+      if (paymentIntent.status !== "succeeded") {
+        return res.status(400).json({
+          message: "Payment not confirmed"
+        });
+      }
+
+      // Get event for ticket creation
+      const event = await storage.getEvent(order.eventId);
+      if (!event) {
+        return res.status(404).json({
+          message: "Event not found"
+        });
+      }
+
+      // Check ticket availability again (race condition protection)
+      if (event.availableTickets < order.ticketQuantity) {
+        return res.status(400).json({
+          message: "Tickets no longer available"
+        });
+      }
+
+      // Create tickets
+      const tickets: Ticket[] = [];
+      for (let i = 0; i < order.ticketQuantity; i++) {
+        // Generate unique QR code data
+        const qrData = `${order.id}-${i + 1}-${Date.now()}`;
+        const qrCode = await QRCode.toDataURL(qrData);
+
+        const ticket = await storage.createTicket({
+          userId: req.session.userId,
+          eventId: order.eventId,
+          orderId: order.id,
+          qrCode,
+          purchasePrice: event.price,
+          status: "active"
+        });
+
+        tickets.push(ticket);
+      }
+
+      // Update order status
+      await storage.updateOrderStatus(orderId, "completed");
+
+      // Update event available tickets manually in the database
+      // Note: availableTickets is not part of the insertEventSchema partial, 
+      // so we need to handle this update separately
+      const newAvailableTickets = event.availableTickets - order.ticketQuantity;
+      
+      // Use the storage layer's direct database access to update availableTickets
+      // This bypasses the schema validation since availableTickets is auto-managed
+      const db = await import("./db").then(m => m.db);
+      const { events } = await import("@shared/schema");
+      const { eq } = await import("drizzle-orm");
+      await db.update(events)
+        .set({ availableTickets: newAvailableTickets })
+        .where(eq(events.id, order.eventId));
+
+      res.json({
+        message: "Order completed successfully",
+        tickets,
+        order: { ...order, status: "completed" }
+      });
+    } catch (error) {
+      console.error("Error completing order:", error);
+      res.status(500).json({
+        message: "Internal server error"
+      });
+    }
+  });
+
+  // GET /api/tickets/user/:userId - Get user's tickets
+  app.get("/api/tickets/user/:userId", async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      // Check authentication
+      if (!req.session.userId) {
+        return res.status(401).json({
+          message: "Authentication required"
+        });
+      }
+
+      const { userId } = req.params;
+
+      // Users can only access their own tickets
+      if (userId !== req.session.userId) {
+        return res.status(403).json({
+          message: "Not authorized to access these tickets"
+        });
+      }
+
+      const tickets = await storage.getTicketsByUser(userId);
+      res.json(tickets);
+    } catch (error) {
+      console.error("Error fetching user tickets:", error);
+      res.status(500).json({
+        message: "Internal server error"
+      });
+    }
+  });
+
+  // GET /api/tickets/:id - Get single ticket
+  app.get("/api/tickets/:id", async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      // Check authentication
+      if (!req.session.userId) {
+        return res.status(401).json({
+          message: "Authentication required"
+        });
+      }
+
+      const { id } = req.params;
+      const ticket = await storage.getTicket(id);
+      
+      if (!ticket) {
+        return res.status(404).json({
+          message: "Ticket not found"
+        });
+      }
+
+      // Users can only access their own tickets
+      if (ticket.userId !== req.session.userId) {
+        return res.status(403).json({
+          message: "Not authorized to access this ticket"
+        });
+      }
+
+      res.json(ticket);
+    } catch (error) {
+      console.error("Error fetching ticket:", error);
+      res.status(500).json({
+        message: "Internal server error"
+      });
+    }
+  });
+
+  // GET /api/orders/user/:userId - Get user's orders
+  app.get("/api/orders/user/:userId", async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      // Check authentication
+      if (!req.session.userId) {
+        return res.status(401).json({
+          message: "Authentication required"
+        });
+      }
+
+      const { userId } = req.params;
+
+      // Users can only access their own orders
+      if (userId !== req.session.userId) {
+        return res.status(403).json({
+          message: "Not authorized to access these orders"
+        });
+      }
+
+      const orders = await storage.getOrdersByUser(userId);
+      res.json(orders);
+    } catch (error) {
+      console.error("Error fetching user orders:", error);
+      res.status(500).json({
+        message: "Internal server error"
       });
     }
   });

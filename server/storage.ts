@@ -188,6 +188,14 @@ export class DatabaseStorage implements IStorage {
     return order || undefined;
   }
 
+  async getOrderByPaymentIntent(paymentIntentId: string): Promise<Order | undefined> {
+    const [order] = await db.select()
+      .from(orders)
+      .where(eq(orders.paymentIntentId, paymentIntentId))
+      .limit(1);
+    return order || undefined;
+  }
+
   // Payment methods
   async getPayment(id: string): Promise<Payment | undefined> {
     const [payment] = await db.select().from(payments).where(eq(payments.id, id));

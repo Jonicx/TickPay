@@ -521,7 +521,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      // Verify payment with Stripe
+      // Verify payment with Stripe and validate details
       const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
       if (paymentIntent.status !== "succeeded") {
         return res.status(400).json({
@@ -529,11 +529,47 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      // Get event for ticket creation
+      // Get event for proper amount validation
       const event = await storage.getEvent(order.eventId);
       if (!event) {
         return res.status(404).json({
           message: "Event not found"
+        });
+      }
+
+      // Validate payment amount against server-computed total (prevent tampering)
+      const serverComputedAmount = Math.round(parseFloat(event.price) * order.ticketQuantity * 100); // Convert to cents
+      if (paymentIntent.amount !== serverComputedAmount) {
+        return res.status(400).json({
+          message: "Payment amount mismatch"
+        });
+      }
+
+      // Validate currency
+      if (paymentIntent.currency !== "usd") { // Note: Stripe test mode uses USD
+        return res.status(400).json({
+          message: "Payment currency mismatch"
+        });
+      }
+
+      // Strict payment intent binding validation
+      if (!paymentIntent.metadata?.orderId || paymentIntent.metadata.orderId !== orderId) {
+        return res.status(400).json({
+          message: "Payment intent not bound to this order"
+        });
+      }
+
+      if (!paymentIntent.metadata?.userId || paymentIntent.metadata.userId !== req.session.userId) {
+        return res.status(400).json({
+          message: "Payment intent not authorized for this user"
+        });
+      }
+
+      // Check if payment intent was already used for another order (idempotency)
+      const existingOrder = await storage.getOrderByPaymentIntent(paymentIntentId);
+      if (existingOrder && existingOrder.id !== orderId) {
+        return res.status(400).json({
+          message: "Payment intent already used"
         });
       }
 
@@ -544,41 +580,67 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      // Create tickets
-      const tickets: Ticket[] = [];
-      for (let i = 0; i < order.ticketQuantity; i++) {
-        // Generate unique QR code data
-        const qrData = `${order.id}-${i + 1}-${Date.now()}`;
-        const qrCode = await QRCode.toDataURL(qrData);
-
-        const ticket = await storage.createTicket({
-          userId: req.session.userId,
-          eventId: order.eventId,
-          orderId: order.id,
-          qrCode,
-          purchasePrice: event.price,
-          status: "active"
-        });
-
-        tickets.push(ticket);
-      }
-
-      // Update order status
-      await storage.updateOrderStatus(orderId, "completed");
-
-      // Update event available tickets manually in the database
-      // Note: availableTickets is not part of the insertEventSchema partial, 
-      // so we need to handle this update separately
-      const newAvailableTickets = event.availableTickets - order.ticketQuantity;
-      
-      // Use the storage layer's direct database access to update availableTickets
-      // This bypasses the schema validation since availableTickets is auto-managed
+      // Perform all operations in a transaction for atomicity
       const db = await import("./db").then(m => m.db);
       const { events } = await import("@shared/schema");
       const { eq } = await import("drizzle-orm");
-      await db.update(events)
-        .set({ availableTickets: newAvailableTickets })
-        .where(eq(events.id, order.eventId));
+
+      const tickets: Ticket[] = await db.transaction(async (tx) => {
+        // Import schemas and types needed within transaction
+        const { orders, tickets: ticketsTable } = await import("@shared/schema");
+        
+        // Double-check availability within transaction
+        const [currentEvent] = await tx
+          .select({ availableTickets: events.availableTickets })
+          .from(events)
+          .where(eq(events.id, order.eventId));
+
+        if (!currentEvent || currentEvent.availableTickets < order.ticketQuantity) {
+          throw new Error("Tickets no longer available");
+        }
+
+        // Update event available tickets first
+        const newAvailableTickets = currentEvent.availableTickets - order.ticketQuantity;
+        await tx.update(events)
+          .set({ availableTickets: newAvailableTickets })
+          .where(eq(events.id, order.eventId));
+
+        // Create tickets with enhanced QR security (within transaction)
+        const ticketsInTx: Ticket[] = [];
+        for (let i = 0; i < order.ticketQuantity; i++) {
+          // Generate secure QR code data with timestamp and random component
+          const timestamp = Date.now();
+          const randomPart = Math.random().toString(36).substring(2, 15);
+          const qrData = `TICKET:${order.id}:${i + 1}:${timestamp}:${randomPart}`;
+          const qrCode = await QRCode.toDataURL(qrData);
+
+          // Insert ticket using transaction handle
+          const [ticket] = await tx.insert(ticketsTable)
+            .values({
+              userId: req.session.userId,
+              eventId: order.eventId,
+              orderId: order.id,
+              qrCode,
+              purchasePrice: event.price,
+              status: "active",
+              purchasedAt: new Date()
+            })
+            .returning();
+
+          ticketsInTx.push(ticket);
+        }
+
+        // Update order status to completed with payment reference (within transaction)
+        await tx.update(orders)
+          .set({ 
+            status: "completed",
+            paymentIntentId,
+            updatedAt: new Date()
+          })
+          .where(eq(orders.id, orderId));
+
+        return ticketsInTx;
+      });
 
       res.json({
         message: "Order completed successfully",

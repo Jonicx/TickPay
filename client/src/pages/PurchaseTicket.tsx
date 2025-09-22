@@ -26,7 +26,7 @@ const PurchaseForm = ({ event, ticketQuantity, totalAmount, onSuccess }: {
   event: Event;
   ticketQuantity: number;
   totalAmount: number;
-  onSuccess: () => void;
+  onSuccess: (paymentIntentId?: string) => void;
 }) => {
   const stripe = useStripe();
   const elements = useElements();
@@ -44,7 +44,7 @@ const PurchaseForm = ({ event, ticketQuantity, totalAmount, onSuccess }: {
     setIsProcessing(true);
 
     try {
-      const { error } = await stripe.confirmPayment({
+      const { error, paymentIntent } = await stripe.confirmPayment({
         elements,
         confirmParams: {
           return_url: `${window.location.origin}/my-tickets`,
@@ -58,8 +58,15 @@ const PurchaseForm = ({ event, ticketQuantity, totalAmount, onSuccess }: {
           description: error.message,
           variant: 'destructive',
         });
+      } else if (paymentIntent && paymentIntent.status === 'succeeded') {
+        // Pass the payment intent ID to complete the order
+        onSuccess(paymentIntent.id);
       } else {
-        onSuccess();
+        toast({
+          title: language === 'sw' ? 'Malipo yameshindwa' : 'Payment Failed',
+          description: language === 'sw' ? 'Malipo hayakukamilika' : 'Payment not completed',
+          variant: 'destructive',
+        });
       }
     } catch (error: any) {
       toast({
@@ -212,14 +219,26 @@ export default function PurchaseTicket() {
     createPaymentMutation.mutate({ eventId: id, quantity: ticketQuantity });
   };
 
-  const handlePaymentSuccess = async () => {
-    // In a real Stripe integration, you'd get the payment intent ID from the payment confirmation
-    // For this implementation, we'll need to retrieve it from the URL params or state
-    const urlParams = new URLSearchParams(window.location.search);
-    const paymentIntentId = urlParams.get('payment_intent');
-    
+  const handlePaymentSuccess = async (paymentIntentId?: string) => {
+    // If payment intent ID is provided directly, use it
     if (paymentIntentId) {
       completeOrderMutation.mutate(paymentIntentId);
+      return;
+    }
+    
+    // Otherwise, try to get it from URL params (for redirects)
+    const urlParams = new URLSearchParams(window.location.search);
+    const urlPaymentIntentId = urlParams.get('payment_intent');
+    
+    if (urlPaymentIntentId) {
+      completeOrderMutation.mutate(urlPaymentIntentId);
+    } else {
+      // If no payment intent ID available, show error
+      toast({
+        title: language === 'sw' ? 'Hitilafu ya malipo' : 'Payment Error',
+        description: language === 'sw' ? 'Haikuweza kukamilisha agizo' : 'Unable to complete order',
+        variant: 'destructive',
+      });
     }
   };
 

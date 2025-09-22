@@ -72,13 +72,16 @@ export const orders = pgTable("orders", {
   status: text("status").notNull().default("pending"), // pending, completed, failed, cancelled, refunded
   paymentMethod: text("payment_method").default("mpesa"),
   paymentReference: text("payment_reference").unique(),
+  paymentIntentId: text("payment_intent_id").unique(),
   mpesaReceiptNumber: text("mpesa_receipt_number").unique(),
   createdAt: timestamp("created_at").defaultNow(),
   completedAt: timestamp("completed_at"),
+  updatedAt: timestamp("updated_at").defaultNow(),
 }, (table) => ({
   userIdx: index("user_orders_idx").on(table.userId),
   statusIdx: index("order_status_idx").on(table.status),
   paymentRefIdx: index("payment_ref_idx").on(table.paymentReference),
+  paymentIntentIdx: index("payment_intent_idx").on(table.paymentIntentId),
 }));
 
 // Payment transactions for M-Pesa integration

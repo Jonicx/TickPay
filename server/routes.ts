@@ -1,4 +1,5 @@
 import type { Express, Request, Response } from "express";
+import express from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { insertCalculatorSettingsSchema, insertUserSchema, insertEventSchema, insertOrderSchema, insertTicketSchema, type User, type Event, type Order, type Ticket } from "@shared/schema";
@@ -547,8 +548,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      // Validate currency
-      if (paymentIntent.currency !== "usd") { // Note: Stripe test mode uses USD
+      // Validate currency (allowing both TZS for live mode and USD for test mode)
+      if (paymentIntent.currency !== "tzs" && paymentIntent.currency !== "usd") {
         return res.status(400).json({
           message: "Payment currency mismatch"
         });
@@ -986,6 +987,168 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     }
   });
+
+  // Stripe webhook endpoint - must handle raw body for signature verification
+  app.post("/api/webhooks/stripe", express.raw({ type: 'application/json' }), async (req: Request, res: Response) => {
+    const sig = req.headers['stripe-signature'];
+    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+
+    if (!webhookSecret) {
+      console.error('Stripe webhook secret not configured');
+      return res.status(400).send('Webhook secret not configured');
+    }
+
+    let event: Stripe.Event;
+
+    try {
+      // Verify webhook signature
+      event = stripe.webhooks.constructEvent(req.body, sig as string, webhookSecret);
+    } catch (err: any) {
+      console.error('Webhook signature verification failed:', err.message);
+      return res.status(400).send(`Webhook Error: ${err.message}`);
+    }
+
+    // Handle the event
+    try {
+      switch (event.type) {
+        case 'payment_intent.succeeded':
+          const paymentIntent = event.data.object as Stripe.PaymentIntent;
+          await handlePaymentIntentSucceeded(paymentIntent);
+          break;
+        case 'payment_intent.payment_failed':
+          const failedPaymentIntent = event.data.object as Stripe.PaymentIntent;
+          await handlePaymentIntentFailed(failedPaymentIntent);
+          break;
+        default:
+          console.log(`Unhandled event type: ${event.type}`);
+      }
+
+      res.json({ received: true });
+    } catch (error) {
+      console.error('Webhook event processing failed:', error);
+      res.status(500).send('Webhook processing failed');
+    }
+  });
+
+  // Helper function to handle successful payment
+  async function handlePaymentIntentSucceeded(paymentIntent: Stripe.PaymentIntent) {
+    try {
+      const orderId = paymentIntent.metadata?.orderId;
+      
+      if (!orderId) {
+        console.error('No orderId in PaymentIntent metadata');
+        return;
+      }
+
+      // Get the order
+      const order = await storage.getOrder(orderId);
+      if (!order) {
+        console.error(`Order not found for PaymentIntent: ${paymentIntent.id}`);
+        return;
+      }
+
+      // Check if order is already completed
+      if (order.status === 'completed') {
+        console.log(`Order ${orderId} already completed`);
+        return;
+      }
+
+      // Get event details for ticket creation
+      const event = await storage.getEvent(order.eventId);
+      if (!event) {
+        console.error(`Event not found for order: ${orderId}`);
+        return;
+      }
+
+      console.log(`Processing successful payment for order: ${orderId}`);
+
+      // Import database modules for transaction
+      const db = await import("./db").then(m => m.db);
+      const { events, orders, tickets: ticketsTable } = await import("@shared/schema");
+      const { eq } = await import("drizzle-orm");
+
+      // Create tickets and update order in transaction
+      const tickets: Ticket[] = await db.transaction(async (tx) => {
+        // Check ticket availability within transaction
+        const [currentEvent] = await tx
+          .select({ availableTickets: events.availableTickets })
+          .from(events)
+          .where(eq(events.id, order.eventId));
+
+        if (!currentEvent || currentEvent.availableTickets < order.ticketQuantity) {
+          throw new Error("Tickets no longer available");
+        }
+
+        // Update event available tickets
+        const newAvailableTickets = currentEvent.availableTickets - order.ticketQuantity;
+        await tx.update(events)
+          .set({ availableTickets: newAvailableTickets })
+          .where(eq(events.id, order.eventId));
+
+        // Create tickets
+        const ticketsInTx: Ticket[] = [];
+        for (let i = 0; i < order.ticketQuantity; i++) {
+          const timestamp = Date.now();
+          const randomPart = Math.random().toString(36).substring(2, 15);
+          const qrData = `TICKET:${order.id}:${i + 1}:${timestamp}:${randomPart}`;
+          const qrCode = await QRCode.toDataURL(qrData);
+
+          const [ticket] = await tx.insert(ticketsTable)
+            .values({
+              userId: order.userId,
+              eventId: order.eventId,
+              orderId: order.id,
+              qrCode,
+              purchasePrice: event.price,
+              status: "active",
+              purchasedAt: new Date()
+            })
+            .returning();
+
+          ticketsInTx.push(ticket);
+        }
+
+        // Update order status to completed
+        await tx.update(orders)
+          .set({ 
+            status: "completed",
+            paymentIntentId: paymentIntent.id,
+            updatedAt: new Date()
+          })
+          .where(eq(orders.id, orderId));
+
+        return ticketsInTx;
+      });
+
+      console.log(`Successfully processed payment for order ${orderId}, created ${tickets.length} tickets`);
+    } catch (error) {
+      console.error('Error processing successful payment:', error);
+      throw error;
+    }
+  }
+
+  // Helper function to handle failed payment
+  async function handlePaymentIntentFailed(paymentIntent: Stripe.PaymentIntent) {
+    try {
+      const orderId = paymentIntent.metadata?.orderId;
+      
+      if (!orderId) {
+        console.error('No orderId in PaymentIntent metadata for failed payment');
+        return;
+      }
+
+      // Update order status to failed
+      await storage.updateOrder(orderId, {
+        status: "failed",
+        paymentIntentId: paymentIntent.id,
+        updatedAt: new Date()
+      });
+
+      console.log(`Updated order ${orderId} status to failed`);
+    } catch (error) {
+      console.error('Error processing failed payment:', error);
+    }
+  }
 
   const httpServer = createServer(app);
 

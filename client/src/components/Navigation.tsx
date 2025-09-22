@@ -2,34 +2,22 @@ import { useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { Button } from '@/components/ui/button';
 import LanguageToggle from '@/components/LanguageToggle';
-import { Menu, X, Ticket } from 'lucide-react';
+import { Menu, X, Ticket, LogIn, UserPlus, LogOut, User } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface NavigationProps {
   className?: string;
 }
 
-// TODO: Add authentication state management when implementing login
-const publicNavItems = [
-  { href: '/', label: 'Home' },
-  { href: '/events', label: 'Events' },
-  { href: '/about', label: 'About' },
-];
-
-const privateNavItems = [
-  { href: '/my-tickets', label: 'My Tickets' },
-  // TODO: Add organizer/admin items when implementing authentication
-  // { href: '/organizer', label: 'Organizer' },
-  // { href: '/admin', label: 'Admin' },
-];
+// Navigation items will be translated dynamically
 
 export default function Navigation({ className = '' }: NavigationProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [location] = useLocation();
   const { t } = useLanguage();
   
-  // TODO: Replace with real authentication state when implementing login
-  const isLoggedIn = false; // Mock authentication state
+  const { user, isAuthenticated, logout } = useAuth();
   
   // Combine nav items based on authentication status with translations
   const getTranslatedNavItems = () => {
@@ -43,7 +31,7 @@ export default function Navigation({ className = '' }: NavigationProps) {
       { href: '/my-tickets', label: t('nav.myTickets') },
     ];
     
-    return isLoggedIn ? [...translatedPublic, ...translatedPrivate] : translatedPublic;
+    return isAuthenticated ? [...translatedPublic, ...translatedPrivate] : translatedPublic;
   };
   
   const navItems = getTranslatedNavItems();
@@ -93,6 +81,40 @@ export default function Navigation({ className = '' }: NavigationProps) {
               </Link>
             ))}
             
+            {/* Authentication Buttons */}
+            {isAuthenticated ? (
+              <div className="flex items-center space-x-4">
+                <span className="text-sm text-muted-foreground">
+                  {t('nav.welcome')}, {user?.firstName || user?.username}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={logout}
+                  data-testid="button-logout"
+                  className="hover:bg-destructive hover:text-destructive-foreground"
+                >
+                  <LogOut className="w-4 h-4 mr-2" />
+                  {t('nav.logout')}
+                </Button>
+              </div>
+            ) : (
+              <div className="flex items-center space-x-3">
+                <Link href="/login" data-testid="link-login">
+                  <Button variant="ghost" size="sm">
+                    <LogIn className="w-4 h-4 mr-2" />
+                    {t('nav.login')}
+                  </Button>
+                </Link>
+                <Link href="/register" data-testid="link-register">
+                  <Button size="sm" className="bg-gradient-to-r from-primary to-yellow-400 text-black">
+                    <UserPlus className="w-4 h-4 mr-2" />
+                    {t('nav.register')}
+                  </Button>
+                </Link>
+              </div>
+            )}
+            
             {/* Language Toggle */}
             <LanguageToggle />
           </div>
@@ -131,6 +153,51 @@ export default function Navigation({ className = '' }: NavigationProps) {
                   </div>
                 </Link>
               ))}
+              
+              {/* Mobile Authentication Buttons */}
+              <div className="pt-4 border-t border-border/50">
+                {isAuthenticated ? (
+                  <div className="space-y-3">
+                    <div className="px-2 text-sm text-muted-foreground">
+                      {t('nav.welcome')}, {user?.firstName || user?.username}
+                    </div>
+                    <Button
+                      variant="outline"
+                      className="w-full justify-start hover:bg-destructive hover:text-destructive-foreground"
+                      onClick={() => {
+                        logout();
+                        setIsOpen(false);
+                      }}
+                      data-testid="mobile-button-logout"
+                    >
+                      <LogOut className="w-4 h-4 mr-2" />
+                      {t('nav.logout')}
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <Link href="/login" data-testid="mobile-link-login">
+                      <Button 
+                        variant="ghost" 
+                        className="w-full justify-start"
+                        onClick={() => setIsOpen(false)}
+                      >
+                        <LogIn className="w-4 h-4 mr-2" />
+                        {t('nav.login')}
+                      </Button>
+                    </Link>
+                    <Link href="/register" data-testid="mobile-link-register">
+                      <Button 
+                        className="w-full justify-start bg-gradient-to-r from-primary to-yellow-400 text-black"
+                        onClick={() => setIsOpen(false)}
+                      >
+                        <UserPlus className="w-4 h-4 mr-2" />
+                        {t('nav.register')}
+                      </Button>
+                    </Link>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}

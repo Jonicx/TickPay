@@ -97,7 +97,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createEvent(insertEvent: InsertEvent): Promise<Event> {
-    const eventData = {
+    const eventData: any = {
       ...insertEvent,
       availableTickets: insertEvent.totalTickets,
     };
@@ -106,7 +106,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateEvent(id: string, eventUpdate: Partial<InsertEvent>): Promise<Event | undefined> {
-    const updateData = { ...eventUpdate, updatedAt: new Date() };
+    const updateData: any = { ...eventUpdate, updatedAt: new Date() };
     const [event] = await db.update(events)
       .set(updateData)
       .where(eq(events.id, id))

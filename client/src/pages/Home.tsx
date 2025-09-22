@@ -241,7 +241,7 @@ export default function Home() {
                 
                 <div 
                   className={`group cursor-pointer transition-all duration-300 ${
-                    hoveredEventId === event.id ? 'scale-105 rotate-1' : ''
+                    hoveredEventId === event.id ? '' : ''//the 3d pop up effect is disabled for now
                   }`}
                   onClick={() => handle3DPreview(event)}
                 >

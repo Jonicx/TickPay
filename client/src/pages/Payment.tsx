@@ -2,21 +2,29 @@ import { useState } from 'react';
 import { useParams, Link, useLocation } from 'wouter';
 import { useQuery } from '@tanstack/react-query';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useToast } from '@/hooks/use-toast';
 import StarParticleBackground from '@/components/StarParticleBackground';
-import { ArrowLeft, CreditCard, Calendar, MapPin, Shield, Check, Loader2 } from 'lucide-react';
+import { ArrowLeft, CreditCard, Calendar, MapPin, Shield, Check, Loader2, Phone } from 'lucide-react';
 import type { Event } from '@shared/schema';
 
 export default function Payment() {
   const { t } = useLanguage();
+  const { user } = useAuth();
+  const { toast } = useToast();
   const { id } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentSuccess, setPaymentSuccess] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<'mpesa' | 'card'>('mpesa');
+  const [mpesaPhone, setMpesaPhone] = useState('');
+  const [checkoutRequestId, setCheckoutRequestId] = useState<string | null>(null);
   
   // Fetch event data from API
   const { data: event, isLoading, error } = useQuery<Event>({
@@ -80,10 +88,136 @@ export default function Payment() {
     });
   };
 
-  const handlePayment = async () => {
+  const handleMpesaPayment = async () => {
+    if (!event || !user) return;
+    
+    if (!mpesaPhone) {
+      toast({
+        title: "Phone Number Required",
+        description: "Please enter your M-Pesa phone number",
+        variant: "destructive"
+      });
+      return;
+    }
+    
+    console.log('M-Pesa payment triggered for event:', event.id);
+    setIsProcessing(true);
+    
+    try {
+      // Create order first
+      const orderResponse = await fetch(`/api/events/${event.id}/purchase`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          ticketQuantity: 1,
+          paymentMethod: 'mpesa',
+        }),
+      });
+
+      if (!orderResponse.ok) {
+        throw new Error('Order creation failed');
+      }
+
+      const orderResult = await orderResponse.json();
+      console.log('Order created:', orderResult);
+      
+      // Initiate M-Pesa payment
+      const mpesaResponse = await fetch('/api/mpesa/payment', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          orderId: orderResult.order.id,
+          phoneNumber: mpesaPhone,
+        }),
+      });
+
+      if (!mpesaResponse.ok) {
+        const errorData = await mpesaResponse.json();
+        throw new Error(errorData.message || 'M-Pesa payment initiation failed');
+      }
+
+      const mpesaResult = await mpesaResponse.json();
+      console.log('M-Pesa STK Push initiated:', mpesaResult);
+      
+      setCheckoutRequestId(mpesaResult.checkoutRequestId);
+      
+      toast({
+        title: "Payment Request Sent",
+        description: "Check your phone for the M-Pesa payment request",
+        variant: "default"
+      });
+      
+      // Check payment status
+      checkPaymentStatus(mpesaResult.checkoutRequestId);
+      
+    } catch (error) {
+      console.error('M-Pesa payment failed:', error);
+      setIsProcessing(false);
+      toast({
+        title: "Payment Failed",
+        description: error instanceof Error ? error.message : "Please try again",
+        variant: "destructive"
+      });
+    }
+  };
+
+  const checkPaymentStatus = async (requestId: string, attempts: number = 0) => {
+    if (attempts >= 30) { // Stop after 5 minutes (30 attempts * 10 seconds)
+      setIsProcessing(false);
+      toast({
+        title: "Payment Timeout",
+        description: "Payment verification timed out. Please check your order history.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    try {
+      const response = await fetch(`/api/mpesa/status/${requestId}`);
+      const result = await response.json();
+      
+      if (result.status === 'completed') {
+        setIsProcessing(false);
+        setPaymentSuccess(true);
+        
+        toast({
+          title: "Payment Successful!",
+          description: "Your ticket has been purchased successfully",
+          variant: "default"
+        });
+        
+        setTimeout(() => {
+          setLocation('/my-tickets');
+        }, 2000);
+      } else if (result.status === 'failed') {
+        setIsProcessing(false);
+        toast({
+          title: "Payment Failed",
+          description: "M-Pesa payment was cancelled or failed",
+          variant: "destructive"
+        });
+      } else {
+        // Still pending, check again in 10 seconds
+        setTimeout(() => {
+          checkPaymentStatus(requestId, attempts + 1);
+        }, 10000);
+      }
+    } catch (error) {
+      console.error('Status check failed:', error);
+      setTimeout(() => {
+        checkPaymentStatus(requestId, attempts + 1);
+      }, 10000);
+    }
+  };
+
+  const handleCardPayment = async () => {
     if (!event) return;
     
-    console.log('Payment triggered for event:', event.id);
+    console.log('Card payment triggered for event:', event.id);
     setIsProcessing(true);
     
     try {
@@ -95,7 +229,7 @@ export default function Payment() {
         },
         body: JSON.stringify({
           ticketQuantity: 1,
-          paymentMethod: 'card', // Could be mpesa, card, etc.
+          paymentMethod: 'card',
         }),
       });
 
@@ -116,8 +250,11 @@ export default function Payment() {
     } catch (error) {
       console.error('Payment failed:', error);
       setIsProcessing(false);
-      // TODO: Show error message to user
-      alert('Payment failed. Please try again.');
+      toast({
+        title: "Payment Failed",
+        description: "Card payment failed. Please try again.",
+        variant: "destructive"
+      });
     }
   };
 
@@ -179,71 +316,128 @@ export default function Payment() {
               {t('payment.title')}
             </h1>
 
-            <Card className="mb-6">
-              <CardHeader>
-                <CardTitle className="flex items-center">
-                  <CreditCard className="w-5 h-5 mr-2 text-primary" />
-{t('payment.form.title')}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label htmlFor="firstName">{t('payment.form.firstName')}</Label>
-                    <Input id="firstName" placeholder={t('payment.form.firstNamePlaceholder')} data-testid="input-first-name" />
-                  </div>
-                  <div>
-                    <Label htmlFor="lastName">{t('payment.form.lastName')}</Label>
-                    <Input id="lastName" placeholder={t('payment.form.lastNamePlaceholder')} data-testid="input-last-name" />
-                  </div>
-                </div>
-                
-                <div>
-                  <Label htmlFor="email">{t('payment.form.email')}</Label>
-                  <Input id="email" type="email" placeholder={t('payment.form.emailPlaceholder')} data-testid="input-email" />
-                </div>
-                
-                <div>
-                  <Label htmlFor="phone">{t('payment.form.phone')}</Label>
-                  <Input id="phone" placeholder="+255 123 456 789" data-testid="input-phone" />
-                </div>
-                
-                <div>
-                  <Label htmlFor="cardNumber">{t('payment.form.cardNumber')}</Label>
-                  <Input id="cardNumber" placeholder="1234 5678 9012 3456" data-testid="input-card-number" />
-                </div>
-                
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label htmlFor="expiry">{t('payment.form.expiryDate')}</Label>
-                    <Input id="expiry" placeholder="MM/YY" data-testid="input-expiry" />
-                  </div>
-                  <div>
-                    <Label htmlFor="cvv">CVV</Label>
-                    <Input id="cvv" placeholder="123" data-testid="input-cvv" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+            <Tabs value={paymentMethod} onValueChange={(value) => setPaymentMethod(value as 'mpesa' | 'card')} className="mb-6">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="mpesa" className="flex items-center">
+                  <Phone className="w-4 h-4 mr-2" />
+                  M-Pesa
+                </TabsTrigger>
+                <TabsTrigger value="card" className="flex items-center">
+                  <CreditCard className="w-4 h-4 mr-2" />
+                  Card
+                </TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="mpesa">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center">
+                      <Phone className="w-5 h-5 mr-2 text-primary" />
+                      M-Pesa Payment
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div>
+                      <Label htmlFor="mpesa-phone">M-Pesa Phone Number</Label>
+                      <Input 
+                        id="mpesa-phone" 
+                        placeholder="0712 345 678" 
+                        value={mpesaPhone}
+                        onChange={(e) => setMpesaPhone(e.target.value)}
+                        data-testid="input-mpesa-phone" 
+                      />
+                      <p className="text-sm text-muted-foreground mt-1">
+                        Enter your Vodacom, Airtel, or Tigo M-Pesa number
+                      </p>
+                    </div>
+                    
+                    {isProcessing && checkoutRequestId && (
+                      <div className="p-4 bg-primary/10 rounded-lg">
+                        <div className="flex items-center space-x-2">
+                          <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                          <span className="text-sm">Waiting for M-Pesa confirmation...</span>
+                        </div>
+                        <p className="text-sm text-muted-foreground mt-2">
+                          Check your phone for the payment request and enter your M-Pesa PIN
+                        </p>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </TabsContent>
+
+              <TabsContent value="card">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center">
+                      <CreditCard className="w-5 h-5 mr-2 text-primary" />
+                      Card Payment
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <Label htmlFor="firstName">First Name</Label>
+                        <Input id="firstName" placeholder="John" data-testid="input-first-name" />
+                      </div>
+                      <div>
+                        <Label htmlFor="lastName">Last Name</Label>
+                        <Input id="lastName" placeholder="Doe" data-testid="input-last-name" />
+                      </div>
+                    </div>
+                    
+                    <div>
+                      <Label htmlFor="email">Email</Label>
+                      <Input id="email" type="email" placeholder="john@example.com" data-testid="input-email" />
+                    </div>
+                    
+                    <div>
+                      <Label htmlFor="cardNumber">Card Number</Label>
+                      <Input id="cardNumber" placeholder="1234 5678 9012 3456" data-testid="input-card-number" />
+                    </div>
+                    
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <Label htmlFor="expiry">Expiry Date</Label>
+                        <Input id="expiry" placeholder="MM/YY" data-testid="input-expiry" />
+                      </div>
+                      <div>
+                        <Label htmlFor="cvv">CVV</Label>
+                        <Input id="cvv" placeholder="123" data-testid="input-cvv" />
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </TabsContent>
+            </Tabs>
 
             <div className="flex items-center text-sm text-muted-foreground mb-6">
               <Shield className="w-4 h-4 mr-2 text-primary" />
-{t('payment.securityMessage')}
+              Your payment information is secured with bank-level encryption
             </div>
 
             <Button 
               className="w-full" 
               size="lg" 
-              onClick={handlePayment}
+              onClick={paymentMethod === 'mpesa' ? handleMpesaPayment : handleCardPayment}
               disabled={isProcessing}
               data-testid="button-complete-payment"
             >
               {isProcessing ? (
-                t('payment.processing')
+                <>
+                  <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+                  {paymentMethod === 'mpesa' && checkoutRequestId ? 
+                    'Waiting for confirmation...' : 
+                    'Processing...'
+                  }
+                </>
               ) : (
                 <>
-                  <CreditCard className="w-5 h-5 mr-2" />
-                  {t('payment.completePayment')} - {formatPrice(event.price)}
+                  {paymentMethod === 'mpesa' ? 
+                    <Phone className="w-5 h-5 mr-2" /> : 
+                    <CreditCard className="w-5 h-5 mr-2" />
+                  }
+                  Pay {formatPrice(parseFloat(event.price) + 2000)} with {paymentMethod === 'mpesa' ? 'M-Pesa' : 'Card'}
                 </>
               )}
             </Button>

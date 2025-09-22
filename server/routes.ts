@@ -1179,16 +1179,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const tickets = [];
         for (let i = 0; i < order.ticketQuantity; i++) {
           const ticketId = randomBytes(16).toString('hex');
-          const qrData = {
-            ticketId,
-            eventId: order.eventId,
-            userId: order.userId,
-            orderId: order.id,
-            timestamp: Date.now(),
-            mpesaReceipt: transactionData.mpesaReceiptNumber
-          };
-          
-          const qrCode = await QRCode.toDataURL(JSON.stringify(qrData));
+          // Use simple ticket ID for QR code to avoid database index size issues
+          const qrCode = await QRCode.toDataURL(ticketId);
           
           const ticket = await storage.createTicket({
             userId: order.userId,
@@ -1258,7 +1250,78 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Query M-Pesa status
       const status = await mpesaService.querySTKPush(checkoutRequestId);
       
-      res.status(200).json(status);
+      // Check if payment is successful and order needs completion
+      if (status.ResponseCode === "0") {
+        // Find order by checkout request ID
+        const order = await storage.getOrderByPaymentReference(checkoutRequestId);
+        if (order && order.status === "pending") {
+          console.log('Processing successful M-Pesa payment from status check:', checkoutRequestId);
+          
+          // Get event details
+          const event = await storage.getEvent(order.eventId);
+          if (!event) {
+            console.error('Event not found for order:', order.id);
+            return res.status(200).json({ ...status, status: 'failed' });
+          }
+
+          // Check ticket availability
+          if (event.availableTickets < order.ticketQuantity) {
+            console.error('Insufficient tickets available');
+            return res.status(200).json({ ...status, status: 'failed' });
+          }
+
+          // Create tickets for successful payment
+          const tickets = [];
+          for (let i = 0; i < order.ticketQuantity; i++) {
+            const ticketId = randomBytes(16).toString('hex');
+            // Use simple ticket ID for QR code to avoid database index size issues
+            const qrCode = await QRCode.toDataURL(ticketId);
+            
+            const ticket = await storage.createTicket({
+              userId: order.userId,
+              eventId: order.eventId,
+              orderId: order.id,
+              qrCode,
+              purchasePrice: (parseFloat(order.totalAmount) / order.ticketQuantity).toString(),
+              status: "active"
+            });
+            
+            tickets.push(ticket);
+          }
+
+          // Update event availability  
+          await storage.updateEvent(order.eventId, {
+            availableTickets: event.availableTickets - order.ticketQuantity
+          } as any);
+
+          // Update order status
+          await storage.updateOrder(order.id, {
+            status: "completed",
+            mpesaReceiptNumber: status.MpesaReceiptNumber || `SIM_${Date.now()}`
+          } as any);
+
+          // Update payment record
+          await storage.updatePaymentByTransactionId(checkoutRequestId, {
+            status: "completed",
+            mpesaReceiptNumber: status.MpesaReceiptNumber || `SIM_${Date.now()}`,
+            webhookData: status
+          } as any);
+
+          console.log('M-Pesa payment completed via status check:', {
+            orderId: order.id,
+            checkoutRequestId,
+            ticketsCreated: tickets.length
+          });
+          
+          return res.status(200).json({ ...status, status: 'completed' });
+        }
+      }
+      
+      // Return status with simplified response for frontend
+      const simpleStatus = status.ResponseCode === "0" ? 'completed' : 
+                          status.ResponseCode === "1" ? 'failed' : 'pending';
+      
+      res.status(200).json({ ...status, status: simpleStatus });
     } catch (error: any) {
       console.error('M-Pesa status check failed:', error);
       res.status(500).json({

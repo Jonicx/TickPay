@@ -66,6 +66,99 @@ async function requireAdmin(req: AuthenticatedRequest, res: Response, next: any)
 export async function registerRoutes(app: Express): Promise<Server> {
   // Authentication routes
   
+  // PATCH /api/profile/update - Update user profile
+  app.patch("/api/profile/update", async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      // Check authentication
+      if (!req.session.userId) {
+        return res.status(401).json({
+          message: "Authentication required"
+        });
+      }
+
+      // Basic validation
+      const { firstName, lastName, email, phone } = req.body;
+      
+      if (email && !email.includes('@')) {
+        return res.status(400).json({
+          message: "Invalid email format"
+        });
+      }
+      
+      // Update user profile
+      const updatedUser = await storage.updateUserProfile(req.session.userId, {
+        firstName,
+        lastName,
+        email,
+        phone
+      });
+
+      if (!updatedUser) {
+        return res.status(404).json({
+          message: "User not found"
+        });
+      }
+
+      // Remove sensitive fields before returning
+      const { password, ...safeUser } = updatedUser;
+      
+      res.json({
+        message: "Profile updated successfully",
+        user: safeUser
+      });
+    } catch (error) {
+      console.error("Error updating profile:", error);
+      res.status(500).json({ 
+        message: "Internal server error" 
+      });
+    }
+  });
+
+  // PATCH /api/profile/password - Update user password
+  app.patch("/api/profile/password", async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      // Check authentication
+      if (!req.session.userId) {
+        return res.status(401).json({
+          message: "Authentication required"
+        });
+      }
+
+      const { currentPassword, newPassword } = req.body;
+
+      // Validate input
+      if (!currentPassword || !newPassword) {
+        return res.status(400).json({
+          message: "Current password and new password are required"
+        });
+      }
+
+      if (newPassword.length < 6) {
+        return res.status(400).json({
+          message: "New password must be at least 6 characters long"
+        });
+      }
+
+      // Update password
+      const success = await storage.updateUserPassword(req.session.userId, currentPassword, newPassword);
+
+      if (!success) {
+        return res.status(400).json({
+          message: "Current password is incorrect"
+        });
+      }
+
+      res.json({
+        message: "Password updated successfully"
+      });
+    } catch (error) {
+      console.error("Error updating password:", error);
+      res.status(500).json({ 
+        message: "Internal server error" 
+      });
+    }
+  });
+
   // POST /api/register - User registration
   app.post("/api/register", async (req: AuthenticatedRequest, res: Response) => {
     try {

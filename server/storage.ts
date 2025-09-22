@@ -9,6 +9,7 @@ import {
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, or, desc, asc, count, sum, sql, gte, lte } from "drizzle-orm";
+import bcrypt from "bcrypt";
 
 export interface IStorage {
   // User methods
@@ -17,6 +18,8 @@ export interface IStorage {
   getUserByEmail(email: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
   updateUser(id: string, user: Partial<InsertUser>): Promise<User | undefined>;
+  updateUserProfile(userId: string, profileData: { firstName?: string; lastName?: string; email?: string; phone?: string; }): Promise<User | null>;
+  updateUserPassword(userId: string, currentPassword: string, newPassword: string): Promise<boolean>;
   
   // Event methods
   getEvents(): Promise<Event[]>;
@@ -1070,6 +1073,71 @@ export class DatabaseStorage implements IStorage {
     .orderBy(desc(tickets.purchasedAt));
     
     return results;
+  }
+
+  async updateUserProfile(userId: string, profileData: {
+    firstName?: string;
+    lastName?: string;
+    email?: string;
+    phone?: string;
+  }): Promise<User | null> {
+    try {
+      // Build update object with only defined values
+      const updateData: any = { updatedAt: new Date() };
+      if (profileData.firstName !== undefined) updateData.firstName = profileData.firstName;
+      if (profileData.lastName !== undefined) updateData.lastName = profileData.lastName;
+      if (profileData.email !== undefined) updateData.email = profileData.email;
+      if (profileData.phone !== undefined) updateData.phone = profileData.phone;
+
+      const result = await db
+        .update(users)
+        .set(updateData)
+        .where(eq(users.id, userId))
+        .returning();
+
+      return result[0] || null;
+    } catch (error) {
+      console.error('Error updating user profile:', error);
+      throw error;
+    }
+  }
+
+  async updateUserPassword(userId: string, currentPassword: string, newPassword: string): Promise<boolean> {
+    try {
+      // First, verify the current password
+      const user = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1);
+
+      if (user.length === 0) {
+        return false;
+      }
+
+      const isValidPassword = await bcrypt.compare(currentPassword, user[0].password);
+      if (!isValidPassword) {
+        return false;
+      }
+
+      // Hash the new password
+      const hashedNewPassword = await bcrypt.hash(newPassword, 10);
+
+      // Update the password
+      const result = await db
+        .update(users)
+        .set({
+          password: hashedNewPassword,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, userId))
+        .returning({ id: users.id });
+
+      return result.length > 0;
+    } catch (error) {
+      console.error('Error updating user password:', error);
+      throw error;
+    }
   }
 }
 

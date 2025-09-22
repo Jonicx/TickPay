@@ -24,6 +24,7 @@ import PurchaseTicket from "@/pages/PurchaseTicket";
 import AdminDashboard from "@/pages/AdminDashboard";
 import OrganizerDashboard from "@/pages/OrganizerDashboard";
 import QRScanner from "@/pages/QRScanner";
+import Profile from "@/pages/Profile";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -45,6 +46,7 @@ function Router() {
       <Route path="/admin" component={AdminDashboard} />
       <Route path="/organizer" component={OrganizerDashboard} />
       <Route path="/scanner" component={QRScanner} />
+      <Route path="/profile" component={Profile} />
       {/* Fallback to 404 */}
       <Route component={NotFound} />
     </Switch>

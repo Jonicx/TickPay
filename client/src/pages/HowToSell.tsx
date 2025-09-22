@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useState, useEffect } from 'react';
+import { useQuery, useMutation } from '@tanstack/react-query';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,6 +9,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { useToast } from '@/hooks/use-toast';
+import { queryClient } from '@/lib/queryClient';
 import { 
   Settings, 
   Megaphone, 
@@ -22,12 +25,15 @@ import {
   Clock,
   PhoneCall,
   Plus,
-  Loader2
+  Loader2,
+  ChevronDown,
+  Save
 } from 'lucide-react';
-import type { CalculatorSettings } from '@shared/schema';
+import type { CalculatorSettings, InsertCalculatorSettings } from '@shared/schema';
 
 export default function HowToSell() {
   const { t } = useLanguage();
+  const { toast } = useToast();
   
   // Calculator state
   const [guests, setGuests] = useState(100);
@@ -35,6 +41,12 @@ export default function HowToSell() {
   const [orderSize, setOrderSize] = useState(2);
   const [commissionPayer, setCommissionPayer] = useState('organizer');
   const [bookingPayer, setBookingPayer] = useState('guests');
+  
+  // Admin settings state
+  const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [adminVat, setAdminVat] = useState('');
+  const [adminCommission, setAdminCommission] = useState('');
+  const [adminBookingFee, setAdminBookingFee] = useState('');
 
   // Fetch calculator settings from API
   const { data: settings, isLoading: settingsLoading, error: settingsError } = useQuery<CalculatorSettings>({
@@ -45,6 +57,49 @@ export default function HowToSell() {
         throw new Error('Failed to fetch calculator settings');
       }
       return response.json();
+    },
+  });
+
+  // Update admin form values when settings load
+  useEffect(() => {
+    if (settings) {
+      setAdminVat(settings.vatPercentage);
+      setAdminCommission(settings.commissionPercentage);
+      setAdminBookingFee(settings.bookingFeeAmount);
+    }
+  }, [settings]);
+
+  // Update calculator settings mutation
+  const updateSettingsMutation = useMutation<CalculatorSettings, Error, InsertCalculatorSettings>({
+    mutationFn: async (newSettings) => {
+      const response = await fetch('/api/calculator-settings', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(newSettings),
+      });
+      
+      if (!response.ok) {
+        throw new Error('Failed to update calculator settings');
+      }
+      
+      return response.json();
+    },
+    onSuccess: () => {
+      // Invalidate and refetch calculator settings
+      queryClient.invalidateQueries({ queryKey: ['/api/calculator-settings'] });
+      toast({
+        title: "Settings Updated",
+        description: "Calculator settings have been updated successfully.",
+      });
+    },
+    onError: (error) => {
+      toast({
+        title: "Update Failed",
+        description: `Failed to update settings: ${error.message}`,
+        variant: "destructive",
+      });
     },
   });
 
@@ -71,6 +126,17 @@ export default function HowToSell() {
   
   const finalAmount = grossRevenue - organizerCosts;
   const guestsPayPerOrder = bookingPayer === 'guests' ? bookingFeeAmount : 0;
+
+  // Handle admin settings form
+  const handleSaveSettings = () => {
+    const newSettings: InsertCalculatorSettings = {
+      vatPercentage: adminVat,
+      commissionPercentage: adminCommission,
+      bookingFeeAmount: adminBookingFee,
+    };
+    
+    updateSettingsMutation.mutate(newSettings);
+  };
 
   const features = [
     {
@@ -179,6 +245,103 @@ export default function HowToSell() {
                   {t('sell.calculatorDesc')}
                 </p>
               </div>
+
+              {/* Admin Configuration Section */}
+              <Card className="border-2 border-primary/20">
+                <Collapsible open={isAdminOpen} onOpenChange={setIsAdminOpen}>
+                  <CollapsibleTrigger asChild>
+                    <CardHeader className="cursor-pointer hover-elevate">
+                      <CardTitle className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Settings className="h-5 w-5 text-primary" />
+                          Admin Configuration
+                        </div>
+                        <ChevronDown className={`h-4 w-4 transition-transform ${isAdminOpen ? 'rotate-180' : ''}`} />
+                      </CardTitle>
+                      <CardDescription>
+                        Configure calculator settings that apply instantly
+                      </CardDescription>
+                    </CardHeader>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <CardContent className="space-y-4">
+                      {settingsLoading ? (
+                        <div className="space-y-4">
+                          <Skeleton className="h-16 w-full" />
+                          <Skeleton className="h-16 w-full" />
+                          <Skeleton className="h-16 w-full" />
+                        </div>
+                      ) : (
+                        <>
+                          <div className="grid grid-cols-1 gap-4">
+                            <div className="space-y-2">
+                              <Label htmlFor="admin-vat" data-testid="label-admin-vat">VAT/Tax Percentage (%)</Label>
+                              <Input
+                                id="admin-vat"
+                                type="number"
+                                value={adminVat}
+                                onChange={(e) => setAdminVat(e.target.value)}
+                                min="0"
+                                max="100"
+                                step="0.01"
+                                placeholder="18.00"
+                                data-testid="input-admin-vat"
+                              />
+                            </div>
+
+                            <div className="space-y-2">
+                              <Label htmlFor="admin-commission" data-testid="label-admin-commission">Commission Percentage (%)</Label>
+                              <Input
+                                id="admin-commission"
+                                type="number"
+                                value={adminCommission}
+                                onChange={(e) => setAdminCommission(e.target.value)}
+                                min="0"
+                                max="100"
+                                step="0.01"
+                                placeholder="4.90"
+                                data-testid="input-admin-commission"
+                              />
+                            </div>
+
+                            <div className="space-y-2">
+                              <Label htmlFor="admin-booking-fee" data-testid="label-admin-booking-fee">
+                                Booking Fee per Order ({t('common.currency')})
+                              </Label>
+                              <Input
+                                id="admin-booking-fee"
+                                type="number"
+                                value={adminBookingFee}
+                                onChange={(e) => setAdminBookingFee(e.target.value)}
+                                min="0"
+                                step="0.50"
+                                placeholder="7.50"
+                                data-testid="input-admin-booking-fee"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex gap-2 pt-4">
+                            <Button 
+                              onClick={handleSaveSettings}
+                              disabled={updateSettingsMutation.isPending}
+                              className="flex-1"
+                              data-testid="button-save-settings"
+                            >
+                              {updateSettingsMutation.isPending ? (
+                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                              ) : (
+                                <Save className="mr-2 h-4 w-4" />
+                              )}
+                              {updateSettingsMutation.isPending ? 'Saving...' : 'Save Settings'}
+                            </Button>
+                          </div>
+                        </>
+                      )}
+                    </CardContent>
+                  </CollapsibleContent>
+                </Collapsible>
+              </Card>
             </div>
 
             {/* Calculator Widget */}

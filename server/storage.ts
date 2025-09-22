@@ -85,6 +85,42 @@ export interface IStorage {
     revenue: number;
     percentage: number;
   }[]>;
+  
+  // Event organizer analytics methods
+  getOrganizerEventsSummary(organizerId: string): Promise<{
+    totalEvents: number;
+    totalTicketsSold: number;
+    totalRevenue: number;
+    activeEvents: number;
+    completedOrders: number;
+    pendingOrders: number;
+  }>;
+  getOrganizerEventsPerformance(organizerId: string): Promise<{
+    eventId: string;
+    eventTitle: string;
+    ticketsSold: number;
+    revenue: number;
+    totalTickets: number;
+    salesPercentage: number;
+    status: string;
+  }[]>;
+  getOrganizerRevenueOverTime(organizerId: string, days: number): Promise<{
+    date: string;
+    revenue: number;
+    ticketsSold: number;
+    ordersCount: number;
+  }[]>;
+  getOrganizerAttendeesList(organizerId: string, eventId?: string): Promise<{
+    userId: string;
+    userName: string;
+    userEmail: string | null;
+    eventId: string;
+    eventTitle: string;
+    ticketId: string;
+    ticketStatus: string;
+    purchaseDate: string;
+    seatNumber?: string;
+  }[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -458,13 +494,13 @@ export class DatabaseStorage implements IStorage {
     percentage: number;
   }[]> {
     const results = await db.select({
-      method: payments.method,
+      method: payments.paymentMethod,
       count: count(),
       revenue: sql<number>`COALESCE(SUM(CAST(${payments.amount} AS DOUBLE PRECISION)), 0)`,
     })
     .from(payments)
     .where(eq(payments.status, 'completed'))
-    .groupBy(payments.method);
+    .groupBy(payments.paymentMethod);
     
     // Calculate total revenue for percentage calculation
     const totalRevenue = results.reduce((total, row) => total + row.revenue, 0);
@@ -475,6 +511,186 @@ export class DatabaseStorage implements IStorage {
       revenue: row.revenue,
       percentage: totalRevenue > 0 ? (row.revenue / totalRevenue) * 100 : 0,
     }));
+  }
+
+  // Event organizer analytics methods implementation
+  async getOrganizerEventsSummary(organizerId: string): Promise<{
+    totalEvents: number;
+    totalTicketsSold: number;
+    totalRevenue: number;
+    activeEvents: number;
+    completedOrders: number;
+    pendingOrders: number;
+  }> {
+    // Get organizer's events count
+    const eventsCount = await db.select({ count: count() })
+      .from(events)
+      .where(eq(events.organizerId, organizerId));
+    
+    // Get active events count
+    const activeEventsCount = await db.select({ count: count() })
+      .from(events)
+      .where(and(eq(events.organizerId, organizerId), eq(events.isActive, true)));
+    
+    // Get tickets sold and revenue from organizer's events
+    const ticketsAndRevenue = await db.select({
+      ticketsSold: sql<number>`COALESCE(COUNT(${tickets.id}), 0)`,
+      revenue: sql<number>`COALESCE(SUM(CAST(${tickets.purchasePrice} AS DOUBLE PRECISION)), 0)`,
+    })
+    .from(tickets)
+    .innerJoin(events, eq(tickets.eventId, events.id))
+    .where(and(
+      eq(events.organizerId, organizerId),
+      eq(tickets.status, 'active')
+    ));
+    
+    // Get order counts for organizer's events
+    const completedOrdersCount = await db.select({ count: count() })
+      .from(orders)
+      .innerJoin(events, eq(orders.eventId, events.id))
+      .where(and(
+        eq(events.organizerId, organizerId),
+        eq(orders.status, 'completed')
+      ));
+    
+    const pendingOrdersCount = await db.select({ count: count() })
+      .from(orders)
+      .innerJoin(events, eq(orders.eventId, events.id))
+      .where(and(
+        eq(events.organizerId, organizerId),
+        eq(orders.status, 'pending')
+      ));
+    
+    return {
+      totalEvents: eventsCount[0]?.count || 0,
+      totalTicketsSold: ticketsAndRevenue[0]?.ticketsSold || 0,
+      totalRevenue: ticketsAndRevenue[0]?.revenue || 0,
+      activeEvents: activeEventsCount[0]?.count || 0,
+      completedOrders: completedOrdersCount[0]?.count || 0,
+      pendingOrders: pendingOrdersCount[0]?.count || 0,
+    };
+  }
+
+  async getOrganizerEventsPerformance(organizerId: string): Promise<{
+    eventId: string;
+    eventTitle: string;
+    ticketsSold: number;
+    revenue: number;
+    totalTickets: number;
+    salesPercentage: number;
+    status: string;
+  }[]> {
+    const results = await db.select({
+      eventId: events.id,
+      eventTitle: events.title,
+      totalTickets: events.totalTickets,
+      isActive: events.isActive,
+      eventDate: events.date,
+      ticketsSold: sql<number>`COALESCE(COUNT(${tickets.id}), 0)`,
+      revenue: sql<number>`COALESCE(SUM(CAST(${tickets.purchasePrice} AS DOUBLE PRECISION)), 0)`,
+    })
+    .from(events)
+    .leftJoin(tickets, and(
+      eq(tickets.eventId, events.id),
+      eq(tickets.status, 'active')
+    ))
+    .where(eq(events.organizerId, organizerId))
+    .groupBy(events.id, events.title, events.totalTickets, events.isActive, events.date)
+    .orderBy(desc(events.date));
+    
+    const now = new Date();
+    
+    return results.map(row => {
+      const salesPercentage = row.totalTickets > 0 ? (row.ticketsSold / row.totalTickets) * 100 : 0;
+      const eventDate = new Date(row.eventDate);
+      let status = 'upcoming';
+      
+      if (!row.isActive) {
+        status = 'inactive';
+      } else if (eventDate < now) {
+        status = 'completed';
+      } else if (salesPercentage === 100) {
+        status = 'sold_out';
+      }
+      
+      return {
+        eventId: row.eventId,
+        eventTitle: row.eventTitle,
+        ticketsSold: row.ticketsSold,
+        revenue: row.revenue,
+        totalTickets: row.totalTickets,
+        salesPercentage,
+        status,
+      };
+    });
+  }
+
+  async getOrganizerRevenueOverTime(organizerId: string, days: number): Promise<{
+    date: string;
+    revenue: number;
+    ticketsSold: number;
+    ordersCount: number;
+  }[]> {
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - days);
+    
+    const results = await db.select({
+      date: sql<string>`DATE(${tickets.purchasedAt})`,
+      revenue: sql<number>`COALESCE(SUM(CAST(${tickets.purchasePrice} AS DOUBLE PRECISION)), 0)`,
+      ticketsSold: count(tickets.id),
+      ordersCount: sql<number>`COUNT(DISTINCT ${tickets.orderId})`,
+    })
+    .from(tickets)
+    .innerJoin(events, eq(tickets.eventId, events.id))
+    .where(and(
+      eq(events.organizerId, organizerId),
+      eq(tickets.status, 'active'),
+      gte(tickets.purchasedAt, startDate)
+    ))
+    .groupBy(sql`DATE(${tickets.purchasedAt})`)
+    .orderBy(sql`DATE(${tickets.purchasedAt})`);
+    
+    return results;
+  }
+
+  async getOrganizerAttendeesList(organizerId: string, eventId?: string): Promise<{
+    userId: string;
+    userName: string;
+    userEmail: string;
+    eventId: string;
+    eventTitle: string;
+    ticketId: string;
+    ticketStatus: string;
+    purchaseDate: string;
+    seatNumber?: string;
+  }[]> {
+    const whereConditions = [
+      eq(events.organizerId, organizerId),
+      eq(tickets.status, 'active')
+    ];
+    
+    if (eventId) {
+      whereConditions.push(eq(events.id, eventId));
+    }
+    
+    const results = await db.select({
+      userId: users.id,
+      userName: sql<string>`COALESCE(${users.firstName} || ' ' || ${users.lastName}, ${users.username})`,
+      userEmail: users.email,
+      eventId: events.id,
+      eventTitle: events.title,
+      ticketId: tickets.id,
+      ticketStatus: tickets.status,
+      purchaseDate: sql<string>`DATE(${tickets.purchasedAt})`,
+      seatNumber: tickets.seatNumber,
+    })
+    .from(tickets)
+    .innerJoin(events, eq(tickets.eventId, events.id))
+    .innerJoin(users, eq(tickets.userId, users.id))
+    .where(and(...whereConditions))
+    .orderBy(desc(tickets.purchasedAt));
+    
+    return results;
   }
 }
 

@@ -30,6 +30,7 @@ export default function Navigation({ className = '' }: NavigationProps) {
     const translatedPrivate = [
       { href: '/my-tickets', label: t('nav.myTickets') },
       { href: '/manage-events', label: language === 'sw' ? 'Simamia Matukio' : 'Manage Events' },
+      { href: '/organizer', label: language === 'sw' ? 'Dashibodi ya Mpangaji' : 'Organizer Dashboard' },
     ];
     
     // Add admin dashboard for admin users

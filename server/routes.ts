@@ -1285,6 +1285,92 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Event Organizer Analytics Routes
+  
+  // GET /api/organizer/analytics/summary - Get organizer's events summary
+  app.get("/api/organizer/analytics/summary", async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.session.userId) {
+        return res.status(401).json({
+          message: "Authentication required"
+        });
+      }
+      
+      const summary = await storage.getOrganizerEventsSummary(req.session.userId);
+      res.json(summary);
+    } catch (error) {
+      console.error("Error fetching organizer summary:", error);
+      res.status(500).json({ 
+        message: "Internal server error" 
+      });
+    }
+  });
+
+  // GET /api/organizer/analytics/events - Get organizer's events performance
+  app.get("/api/organizer/analytics/events", async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.session.userId) {
+        return res.status(401).json({
+          message: "Authentication required"
+        });
+      }
+      
+      const eventsPerformance = await storage.getOrganizerEventsPerformance(req.session.userId);
+      res.json(eventsPerformance);
+    } catch (error) {
+      console.error("Error fetching organizer events:", error);
+      res.status(500).json({ 
+        message: "Internal server error" 
+      });
+    }
+  });
+
+  // GET /api/organizer/analytics/revenue - Get organizer's revenue over time
+  app.get("/api/organizer/analytics/revenue", async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.session.userId) {
+        return res.status(401).json({
+          message: "Authentication required"
+        });
+      }
+      
+      const daysParam = req.query.days as string;
+      const days = daysParam ? Math.max(1, Math.min(365, parseInt(daysParam))) : 30;
+      
+      if (daysParam && isNaN(days)) {
+        return res.status(400).json({ message: "Invalid days parameter" });
+      }
+      
+      const revenueData = await storage.getOrganizerRevenueOverTime(req.session.userId, days);
+      res.json(revenueData);
+    } catch (error) {
+      console.error("Error fetching organizer revenue:", error);
+      res.status(500).json({ 
+        message: "Internal server error" 
+      });
+    }
+  });
+
+  // GET /api/organizer/analytics/attendees - Get organizer's attendees list
+  app.get("/api/organizer/analytics/attendees", async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.session.userId) {
+        return res.status(401).json({
+          message: "Authentication required"
+        });
+      }
+      
+      const eventId = req.query.eventId as string;
+      const attendees = await storage.getOrganizerAttendeesList(req.session.userId, eventId);
+      res.json(attendees);
+    } catch (error) {
+      console.error("Error fetching organizer attendees:", error);
+      res.status(500).json({ 
+        message: "Internal server error" 
+      });
+    }
+  });
+
   const httpServer = createServer(app);
 
   return httpServer;

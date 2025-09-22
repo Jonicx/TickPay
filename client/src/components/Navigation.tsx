@@ -17,7 +17,7 @@ export default function Navigation({ className = '' }: NavigationProps) {
   const [location] = useLocation();
   const { t, language } = useLanguage();
   
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, isAdmin, logout } = useAuth();
   
   // Combine nav items based on authentication status with translations
   const getTranslatedNavItems = () => {
@@ -32,7 +32,12 @@ export default function Navigation({ className = '' }: NavigationProps) {
       { href: '/manage-events', label: language === 'sw' ? 'Simamia Matukio' : 'Manage Events' },
     ];
     
-    return isAuthenticated ? [...translatedPublic, ...translatedPrivate] : translatedPublic;
+    // Add admin dashboard for admin users
+    const adminItems = isAdmin ? [
+      { href: '/admin', label: language === 'sw' ? 'Dashibodi ya Msimamizi' : 'Admin Dashboard' },
+    ] : [];
+    
+    return isAuthenticated ? [...translatedPublic, ...translatedPrivate, ...adminItems] : translatedPublic;
   };
   
   const navItems = getTranslatedNavItems();

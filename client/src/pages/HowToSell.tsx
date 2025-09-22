@@ -1,0 +1,430 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Badge } from '@/components/ui/badge';
+import { Separator } from '@/components/ui/separator';
+import { Skeleton } from '@/components/ui/skeleton';
+import { 
+  Settings, 
+  Megaphone, 
+  Calendar, 
+  BarChart, 
+  Scan,
+  Repeat,
+  CalendarDays,
+  Users,
+  TrendingUp,
+  Clock,
+  PhoneCall,
+  Plus,
+  Loader2
+} from 'lucide-react';
+import type { CalculatorSettings } from '@shared/schema';
+
+export default function HowToSell() {
+  const { t } = useLanguage();
+  
+  // Calculator state
+  const [guests, setGuests] = useState(100);
+  const [ticketPrice, setTicketPrice] = useState(50000);
+  const [orderSize, setOrderSize] = useState(2);
+  const [commissionPayer, setCommissionPayer] = useState('organizer');
+  const [bookingPayer, setBookingPayer] = useState('guests');
+
+  // Fetch calculator settings from API
+  const { data: settings, isLoading: settingsLoading, error: settingsError } = useQuery<CalculatorSettings>({
+    queryKey: ['/api/calculator-settings'],
+    queryFn: async () => {
+      const response = await fetch('/api/calculator-settings');
+      if (!response.ok) {
+        throw new Error('Failed to fetch calculator settings');
+      }
+      return response.json();
+    },
+  });
+
+  // Convert backend string decimals to numbers
+  // Backend stores percentages as string decimals (e.g., "18.00")
+  // Backend stores booking fee as string decimal (e.g., "7.50") in TZS
+  // Keep everything in TZS major units for consistency
+  const vatPercentage = settings ? parseFloat(settings.vatPercentage) : 18.0;
+  const commissionPercentage = settings ? parseFloat(settings.commissionPercentage) : 4.9;
+  const bookingFeeAmount = settings ? parseFloat(settings.bookingFeeAmount) : 7.5;
+
+  // Calculate values
+  const totalTickets = guests;
+  const grossRevenue = totalTickets * ticketPrice;
+  const commissionFee = (grossRevenue * commissionPercentage) / 100;
+  const totalBookingFees = (totalTickets / orderSize) * bookingFeeAmount;
+  const vat = ((commissionPayer === 'organizer' ? commissionFee : 0) + 
+               (bookingPayer === 'organizer' ? totalBookingFees : 0)) * (vatPercentage / 100);
+  
+  const organizerCosts = 
+    (commissionPayer === 'organizer' ? commissionFee : 0) +
+    (bookingPayer === 'organizer' ? totalBookingFees : 0) +
+    vat;
+  
+  const finalAmount = grossRevenue - organizerCosts;
+  const guestsPayPerOrder = bookingPayer === 'guests' ? bookingFeeAmount : 0;
+
+  const features = [
+    {
+      icon: CalendarDays,
+      title: t('sell.features.reservedSeating'),
+      description: t('sell.features.reservedSeatingDesc'),
+    },
+    {
+      icon: Scan,
+      title: t('sell.features.ticketScanning'),
+      description: t('sell.features.ticketScanningDesc'),
+    },
+    {
+      icon: Repeat,
+      title: t('sell.features.recurringEvents'),
+      description: t('sell.features.recurringEventsDesc'),
+    },
+    {
+      icon: BarChart,
+      title: t('sell.features.analytics'),
+      description: t('sell.features.analyticsDesc'),
+    },
+  ];
+
+  const steps = [
+    {
+      icon: Settings,
+      title: t('sell.setupTitle'),
+      description: t('sell.setupDesc'),
+    },
+    {
+      icon: Megaphone,
+      title: t('sell.promoteTitle'),
+      description: t('sell.promoteDesc'),
+    },
+    {
+      icon: Calendar,
+      title: t('sell.executeTitle'),
+      description: t('sell.executeDesc'),
+    },
+    {
+      icon: BarChart,
+      title: t('sell.analyticsTitle'),
+      description: t('sell.analyticsDesc'),
+    },
+  ];
+
+  return (
+    <div className="min-h-screen bg-background text-foreground overflow-hidden">
+      {/* Hero Section */}
+      <section className="relative py-20 px-4 md:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto">
+          <div className="text-center space-y-6">
+            <Badge variant="outline" className="text-primary border-primary/20 bg-primary/5" data-testid="badge-organizers">
+              {t('sell.tagline')}
+            </Badge>
+            <h1 className="text-4xl md:text-6xl font-bold leading-tight">
+              {t('sell.title')}{' '}
+              <span className="text-primary">{t('sell.titleHighlight')}</span>
+            </h1>
+            <p className="text-xl text-muted-foreground max-w-3xl mx-auto leading-relaxed">
+              {t('sell.description')}
+            </p>
+            <div className="flex flex-col sm:flex-row gap-4 justify-center pt-4">
+              <Button size="lg" className="text-lg px-8" data-testid="button-request-call">
+                <PhoneCall className="mr-2 h-5 w-5" />
+                {t('sell.requestCall')}
+              </Button>
+              <Button size="lg" variant="outline" className="text-lg px-8" data-testid="button-create-event">
+                <Plus className="mr-2 h-5 w-5" />
+                {t('sell.createEvent')}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Process Steps */}
+      <section className="py-16 px-4 md:px-6 lg:px-8 bg-muted/5">
+        <div className="max-w-7xl mx-auto">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+            {steps.map((step, index) => (
+              <div key={index} className="text-center space-y-4">
+                <div className="w-16 h-16 mx-auto bg-primary/10 rounded-full flex items-center justify-center">
+                  <step.icon className="h-8 w-8 text-primary" />
+                </div>
+                <h3 className="text-xl font-semibold">{step.title}</h3>
+                <p className="text-muted-foreground text-sm leading-relaxed">{step.description}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Calculator Section */}
+      <section className="py-16 px-4 md:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-start">
+            {/* Calculator Description */}
+            <div className="space-y-6">
+              <div>
+                <h2 className="text-3xl md:text-4xl font-bold mb-4">
+                  {t('sell.calculatorTitle')}
+                </h2>
+                <p className="text-muted-foreground text-lg leading-relaxed">
+                  {t('sell.calculatorDesc')}
+                </p>
+              </div>
+            </div>
+
+            {/* Calculator Widget */}
+            <Card className="shadow-lg" data-testid="card-calculator">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  {settingsLoading ? (
+                    <Loader2 className="h-5 w-5 text-primary animate-spin" />
+                  ) : (
+                    <TrendingUp className="h-5 w-5 text-primary" />
+                  )}
+                  {t('sell.calculatorTitle')}
+                </CardTitle>
+                <CardDescription>
+                  {settingsError ? (
+                    <span className="text-destructive">Failed to load settings. Using defaults.</span>
+                  ) : (
+                    t('sell.calculatorDesc')
+                  )}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                {/* Input Controls */}
+                <div className="grid grid-cols-1 gap-4">
+                  {settingsLoading ? (
+                    <>
+                      <div className="space-y-2">
+                        <Skeleton className="h-4 w-32" />
+                        <Skeleton className="h-10 w-full" />
+                      </div>
+                      <div className="space-y-2">
+                        <Skeleton className="h-4 w-40" />
+                        <Skeleton className="h-10 w-full" />
+                      </div>
+                      <div className="space-y-2">
+                        <Skeleton className="h-4 w-36" />
+                        <Skeleton className="h-10 w-full" />
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="space-y-2">
+                        <Label htmlFor="guests" data-testid="label-guests">{t('sell.calculator.guests')}</Label>
+                        <Input
+                          id="guests"
+                          type="number"
+                          value={guests}
+                          onChange={(e) => setGuests(Number(e.target.value))}
+                          min="1"
+                          data-testid="input-guests"
+                        />
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label htmlFor="ticketPrice" data-testid="label-ticket-price">
+                          {t('sell.calculator.ticketPrice')} ({t('common.currency')})
+                        </Label>
+                        <Input
+                          id="ticketPrice"
+                          type="number"
+                          value={ticketPrice}
+                          onChange={(e) => setTicketPrice(Number(e.target.value))}
+                          min="0"
+                          step="1000"
+                          data-testid="input-ticket-price"
+                        />
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label htmlFor="orderSize" data-testid="label-order-size">
+                          {t('sell.calculator.orderSize')} ({t('sell.calculator.tickets')})
+                        </Label>
+                        <Input
+                          id="orderSize"
+                          type="number"
+                          value={orderSize}
+                          onChange={(e) => setOrderSize(Number(e.target.value))}
+                          min="1"
+                          data-testid="input-order-size"
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <Separator />
+
+                {/* Fee Configuration */}
+                <div className="space-y-4">
+                  {settingsLoading ? (
+                    <>
+                      <div className="space-y-2">
+                        <Skeleton className="h-4 w-48" />
+                        <Skeleton className="h-10 w-full" />
+                      </div>
+                      <div className="space-y-2">
+                        <Skeleton className="h-4 w-52" />
+                        <Skeleton className="h-10 w-full" />
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="space-y-2">
+                        <Label data-testid="label-commission-fee">
+                          {t('sell.calculator.commissionFee')} ({commissionPercentage.toFixed(1)}%)
+                        </Label>
+                        <Select value={commissionPayer} onValueChange={setCommissionPayer}>
+                          <SelectTrigger data-testid="select-commission-payer">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="organizer" data-testid="option-organizer-pays">
+                              {t('sell.calculator.organizerPays')}
+                            </SelectItem>
+                            <SelectItem value="guests" data-testid="option-guests-pay">
+                              {t('sell.calculator.guestsPay')}
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label data-testid="label-booking-fee">
+                          {t('sell.calculator.bookingFee')} ({bookingFeeAmount.toLocaleString()} {t('common.currency')} {t('sell.calculator.perOrder')})
+                        </Label>
+                        <Select value={bookingPayer} onValueChange={setBookingPayer}>
+                          <SelectTrigger data-testid="select-booking-payer">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="organizer" data-testid="option-organizer-pays-booking">
+                              {t('sell.calculator.organizerPays')}
+                            </SelectItem>
+                            <SelectItem value="guests" data-testid="option-guests-pay-booking">
+                              {t('sell.calculator.guestsPay')}
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <Separator />
+
+                {/* Results */}
+                <div className="space-y-4">
+                  {settingsLoading ? (
+                    <>
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                          <Skeleton className="h-4 w-32" />
+                          <Skeleton className="h-6 w-24" />
+                        </div>
+                        <div className="space-y-2">
+                          <Skeleton className="h-4 w-24" />
+                          <Skeleton className="h-6 w-32" />
+                        </div>
+                      </div>
+                      <div className="bg-primary/5 p-4 rounded-lg">
+                        <div className="text-center space-y-2">
+                          <Skeleton className="h-4 w-28 mx-auto" />
+                          <Skeleton className="h-8 w-40 mx-auto" />
+                          <Skeleton className="h-3 w-20 mx-auto" />
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-2 gap-4 text-sm">
+                        <div className="space-y-1">
+                          <p className="text-muted-foreground">{t('sell.calculator.guestsPayPerOrder')}</p>
+                          <p className="font-semibold" data-testid="text-guests-pay-per-order">
+                            {guestsPayPerOrder.toLocaleString()} {t('common.currency')}
+                          </p>
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-muted-foreground">{t('sell.calculator.turnover')}</p>
+                          <p className="font-semibold" data-testid="text-turnover">
+                            {grossRevenue.toLocaleString()} {t('common.currency')}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="bg-primary/5 p-4 rounded-lg">
+                        <div className="text-center">
+                          <p className="text-sm text-muted-foreground mb-1">{t('sell.calculator.youReceive')}</p>
+                          <p className="text-2xl font-bold text-primary" data-testid="text-final-amount">
+                            {finalAmount.toLocaleString()} {t('common.currency')}
+                          </p>
+                          <p className="text-xs text-muted-foreground">{t('sell.calculator.inclVat')}</p>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      </section>
+
+      {/* Features Section */}
+      <section className="py-16 px-4 md:px-6 lg:px-8 bg-muted/5">
+        <div className="max-w-7xl mx-auto">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+            {features.map((feature, index) => (
+              <Card key={index} className="hover-elevate">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-3">
+                    <div className="w-10 h-10 bg-primary/10 rounded-lg flex items-center justify-center">
+                      <feature.icon className="h-5 w-5 text-primary" />
+                    </div>
+                    {feature.title}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-muted-foreground leading-relaxed">{feature.description}</p>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* CTA Section */}
+      <section className="py-16 px-4 md:px-6 lg:px-8">
+        <div className="max-w-4xl mx-auto text-center">
+          <h2 className="text-3xl md:text-4xl font-bold mb-6">
+            {t('sell.title')} {t('sell.titleHighlight')}
+          </h2>
+          <p className="text-xl text-muted-foreground mb-8 leading-relaxed">
+            {t('sell.description')}
+          </p>
+          <div className="flex flex-col sm:flex-row gap-4 justify-center">
+            <Button size="lg" className="text-lg px-8" data-testid="button-request-call-bottom">
+              <PhoneCall className="mr-2 h-5 w-5" />
+              {t('sell.requestCall')}
+            </Button>
+            <Button size="lg" variant="outline" className="text-lg px-8" data-testid="button-create-event-bottom">
+              <Plus className="mr-2 h-5 w-5" />
+              {t('sell.createEvent')}
+            </Button>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}

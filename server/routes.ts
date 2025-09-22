@@ -281,6 +281,97 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // GET /api/events/search - Enhanced search with filtering, sorting, and pagination
+  app.get("/api/events/search", async (req, res) => {
+    try {
+      const {
+        q: query,
+        category,
+        location,
+        minPrice,
+        maxPrice,
+        startDate,
+        endDate,
+        sortBy,
+        sortOrder,
+        page = '1',
+        limit = '20'
+      } = req.query;
+
+      // Parse and validate query parameters
+      const filters: any = {};
+      
+      if (query && typeof query === 'string') {
+        filters.query = query.trim();
+      }
+      
+      if (category && typeof category === 'string' && category !== 'All') {
+        filters.category = category;
+      }
+      
+      if (location && typeof location === 'string') {
+        filters.location = location.trim();
+      }
+      
+      if (minPrice && typeof minPrice === 'string') {
+        const min = parseFloat(minPrice);
+        if (!isNaN(min) && min >= 0) {
+          filters.minPrice = min;
+        }
+      }
+      
+      if (maxPrice && typeof maxPrice === 'string') {
+        const max = parseFloat(maxPrice);
+        if (!isNaN(max) && max >= 0) {
+          filters.maxPrice = max;
+        }
+      }
+      
+      if (startDate && typeof startDate === 'string') {
+        const start = new Date(startDate);
+        if (!isNaN(start.getTime())) {
+          filters.startDate = start;
+        }
+      }
+      
+      if (endDate && typeof endDate === 'string') {
+        const end = new Date(endDate);
+        if (!isNaN(end.getTime())) {
+          filters.endDate = end;
+        }
+      }
+      
+      if (sortBy && typeof sortBy === 'string' && ['date', 'price', 'title'].includes(sortBy)) {
+        filters.sortBy = sortBy as 'date' | 'price' | 'title';
+      }
+      
+      if (sortOrder && typeof sortOrder === 'string' && ['asc', 'desc'].includes(sortOrder)) {
+        filters.sortOrder = sortOrder as 'asc' | 'desc';
+      }
+      
+      // Parse pagination
+      const pageNum = Math.max(1, parseInt(page as string, 10) || 1);
+      const limitNum = Math.max(1, Math.min(100, parseInt(limit as string, 10) || 20)); // Max 100 events per page
+      
+      filters.offset = (pageNum - 1) * limitNum;
+      filters.limit = limitNum;
+
+      const result = await storage.searchEvents(filters);
+      
+      res.json({
+        ...result,
+        page: pageNum,
+        limit: limitNum,
+        totalPages: Math.ceil(result.total / limitNum)
+      });
+    } catch (error) {
+      console.error("Error searching events:", error);
+      res.status(500).json({ 
+        message: "Internal server error" 
+      });
+    }
+  });
+
   // GET /api/events/category/:category - Get events by category
   app.get("/api/events/category/:category", async (req, res) => {
     try {

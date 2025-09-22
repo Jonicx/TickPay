@@ -8,7 +8,7 @@ import {
   users, events, tickets, orders, payments, calculatorSettings
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc, asc, count, sum, sql, gte, lte } from "drizzle-orm";
+import { eq, and, or, desc, asc, count, sum, sql, gte, lte } from "drizzle-orm";
 
 export interface IStorage {
   // User methods
@@ -24,6 +24,23 @@ export interface IStorage {
   getEvent(id: string): Promise<Event | undefined>;
   getEventsByCategory(category: string): Promise<Event[]>;
   getEventsByOrganizer(organizerId: string): Promise<Event[]>;
+  searchEvents(filters: {
+    query?: string;
+    category?: string;
+    location?: string;
+    minPrice?: number;
+    maxPrice?: number;
+    startDate?: Date;
+    endDate?: Date;
+    sortBy?: 'date' | 'price' | 'title';
+    sortOrder?: 'asc' | 'desc';
+    limit?: number;
+    offset?: number;
+  }): Promise<{
+    events: Event[];
+    total: number;
+    hasMore: boolean;
+  }>;
   createEvent(event: InsertEvent): Promise<Event>;
   updateEvent(id: string, event: Partial<InsertEvent>): Promise<Event | undefined>;
   deleteEvent(id: string): Promise<boolean>;
@@ -211,6 +228,127 @@ export class DatabaseStorage implements IStorage {
     return await db.select().from(events)
       .where(and(eq(events.category, category), eq(events.isActive, true)))
       .orderBy(asc(events.date));
+  }
+
+  async searchEvents(filters: {
+    query?: string;
+    category?: string;
+    location?: string;
+    minPrice?: number;
+    maxPrice?: number;
+    startDate?: Date;
+    endDate?: Date;
+    sortBy?: 'date' | 'price' | 'title';
+    sortOrder?: 'asc' | 'desc';
+    limit?: number;
+    offset?: number;
+  }): Promise<{
+    events: Event[];
+    total: number;
+    hasMore: boolean;
+  }> {
+    const {
+      query,
+      category,
+      location,
+      minPrice,
+      maxPrice,
+      startDate,
+      endDate,
+      sortBy = 'date',
+      sortOrder = 'asc',
+      limit = 20,
+      offset = 0
+    } = filters;
+
+    // Build WHERE conditions
+    const conditions = [eq(events.isActive, true)];
+
+    // Text search across title, description, and location
+    if (query && query.trim()) {
+      const searchTerm = `%${query.toLowerCase()}%`;
+      conditions.push(
+        or(
+          sql`LOWER(${events.title}) LIKE ${searchTerm}`,
+          sql`LOWER(${events.description}) LIKE ${searchTerm}`,
+          sql`LOWER(${events.location}) LIKE ${searchTerm}`,
+          sql`LOWER(${events.venue}) LIKE ${searchTerm}`
+        )!
+      );
+    }
+
+    // Category filter
+    if (category && category !== 'All') {
+      conditions.push(eq(events.category, category));
+    }
+
+    // Location filter
+    if (location && location.trim()) {
+      const locationTerm = `%${location.toLowerCase()}%`;
+      conditions.push(
+        or(
+          sql`LOWER(${events.location}) LIKE ${locationTerm}`,
+          sql`LOWER(${events.venue}) LIKE ${locationTerm}`
+        )!
+      );
+    }
+
+    // Price range filters
+    if (minPrice !== undefined) {
+      conditions.push(sql`CAST(${events.price} AS DECIMAL) >= ${minPrice}`);
+    }
+    if (maxPrice !== undefined) {
+      conditions.push(sql`CAST(${events.price} AS DECIMAL) <= ${maxPrice}`);
+    }
+
+    // Date range filters
+    if (startDate) {
+      conditions.push(sql`${events.date} >= ${startDate}`);
+    }
+    if (endDate) {
+      conditions.push(sql`${events.date} <= ${endDate}`);
+    }
+
+    // Build ORDER BY clause
+    let orderByClause;
+    if (sortBy === 'price') {
+      orderByClause = sortOrder === 'asc' 
+        ? sql`CAST(${events.price} AS DECIMAL) ASC`
+        : sql`CAST(${events.price} AS DECIMAL) DESC`;
+    } else if (sortBy === 'title') {
+      orderByClause = sortOrder === 'asc' 
+        ? asc(events.title)
+        : desc(events.title);
+    } else { // sortBy === 'date'
+      orderByClause = sortOrder === 'asc' 
+        ? asc(events.date)
+        : desc(events.date);
+    }
+
+    // Get total count for pagination
+    const totalResult = await db
+      .select({ count: sql`COUNT(*)` })
+      .from(events)
+      .where(and(...conditions));
+    
+    const total = Number(totalResult[0]?.count) || 0;
+
+    // Get paginated results
+    const eventResults = await db
+      .select()
+      .from(events)
+      .where(and(...conditions))
+      .orderBy(orderByClause)
+      .limit(limit)
+      .offset(offset);
+
+    const hasMore = offset + eventResults.length < total;
+
+    return {
+      events: eventResults,
+      total,
+      hasMore
+    };
   }
 
   async createEvent(insertEvent: InsertEvent): Promise<Event> {

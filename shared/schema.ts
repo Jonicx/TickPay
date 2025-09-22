@@ -1,29 +1,195 @@
-import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, numeric, timestamp } from "drizzle-orm/pg-core";
+import { sql, relations } from "drizzle-orm";
+import { pgTable, text, varchar, numeric, timestamp, integer, boolean, json, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+// Users table - keeping existing structure for compatibility
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   username: text("username").notNull().unique(),
   password: text("password").notNull(),
+  email: text("email").unique(),
+  phone: text("phone"),
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-export const insertUserSchema = createInsertSchema(users).pick({
-  username: true,
-  password: true,
-});
+// Events table for event management
+export const events = pgTable("events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  title: text("title").notNull(),
+  description: text("description"),
+  category: text("category").notNull(),
+  venue: text("venue").notNull(),
+  location: text("location").notNull(),
+  date: timestamp("date").notNull(),
+  time: text("time").notNull(),
+  price: numeric("price", { precision: 10, scale: 2 }).notNull(),
+  totalTickets: integer("total_tickets").notNull(),
+  availableTickets: integer("available_tickets").notNull(),
+  imageUrl: text("image_url"),
+  organizerId: varchar("organizer_id").references(() => users.id),
+  coordinates: json("coordinates").$type<{ lat: number; lng: number }>(),
+  weather: json("weather").$type<{ condition: string; temp: number }>(),
+  transport: json("transport").$type<{ bodaBodaTime: string; walkingDistance: string; dalaDalaRoutes: string[] }>(),
+  isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (table) => ({
+  categoryIdx: index("category_idx").on(table.category),
+  dateIdx: index("date_idx").on(table.date),
+  locationIdx: index("location_idx").on(table.location),
+}));
 
-export type InsertUser = z.infer<typeof insertUserSchema>;
-export type User = typeof users.$inferSelect;
+// Tickets table for purchased tickets
+export const tickets = pgTable("tickets", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  eventId: varchar("event_id").notNull().references(() => events.id),
+  orderId: varchar("order_id").notNull().references(() => orders.id),
+  qrCode: text("qr_code").notNull().unique(),
+  seatNumber: text("seat_number"),
+  status: text("status").notNull().default("active"), // active, used, cancelled, refunded
+  purchasePrice: numeric("purchase_price", { precision: 10, scale: 2 }).notNull(),
+  purchasedAt: timestamp("purchased_at").defaultNow(),
+  usedAt: timestamp("used_at"),
+}, (table) => ({
+  userIdx: index("user_tickets_idx").on(table.userId),
+  eventIdx: index("event_tickets_idx").on(table.eventId),
+  orderIdx: index("order_tickets_idx").on(table.orderId),
+  seatEventUniqueIdx: index("seat_event_unique_idx").on(table.eventId, table.seatNumber),
+}));
+
+// Orders table for transaction management
+export const orders = pgTable("orders", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  eventId: varchar("event_id").notNull().references(() => events.id),
+  totalAmount: numeric("total_amount", { precision: 10, scale: 2 }).notNull(),
+  ticketQuantity: integer("ticket_quantity").notNull(),
+  status: text("status").notNull().default("pending"), // pending, completed, failed, cancelled, refunded
+  paymentMethod: text("payment_method").default("mpesa"),
+  paymentReference: text("payment_reference").unique(),
+  mpesaReceiptNumber: text("mpesa_receipt_number").unique(),
+  createdAt: timestamp("created_at").defaultNow(),
+  completedAt: timestamp("completed_at"),
+}, (table) => ({
+  userIdx: index("user_orders_idx").on(table.userId),
+  statusIdx: index("order_status_idx").on(table.status),
+  paymentRefIdx: index("payment_ref_idx").on(table.paymentReference),
+}));
+
+// Payment transactions for M-Pesa integration
+export const payments = pgTable("payments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orderId: varchar("order_id").notNull().references(() => orders.id),
+  amount: numeric("amount", { precision: 10, scale: 2 }).notNull(),
+  currency: text("currency").notNull().default("TZS"),
+  paymentMethod: text("payment_method").notNull().default("mpesa"),
+  phoneNumber: text("phone_number"),
+  mpesaReceiptNumber: text("mpesa_receipt_number").unique(),
+  transactionId: text("transaction_id").unique(),
+  status: text("status").notNull().default("pending"), // pending, completed, failed
+  webhookData: json("webhook_data"),
+  createdAt: timestamp("created_at").defaultNow(),
+  completedAt: timestamp("completed_at"),
+}, (table) => ({
+  orderIdx: index("payment_order_idx").on(table.orderId),
+  statusIdx: index("payment_status_idx").on(table.status),
+  transactionIdx: index("transaction_idx").on(table.transactionId),
+}));
 
 // Calculator configuration settings for admin management
 export const calculatorSettings = pgTable("calculator_settings", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  vatPercentage: numeric("vat_percentage", { precision: 5, scale: 2 }).notNull().default("18.00"), // VAT/TAX percentage (e.g., 18.00 for 18%)
-  commissionPercentage: numeric("commission_percentage", { precision: 5, scale: 2 }).notNull().default("4.90"), // Commission percentage (e.g., 4.90 for 4.9%)
-  bookingFeeAmount: numeric("booking_fee_amount", { precision: 10, scale: 2 }).notNull().default("7.50"), // Booking fee in TZS (e.g., 7.50 for 7.50 TZS)
+  vatPercentage: numeric("vat_percentage", { precision: 5, scale: 2 }).notNull().default("18.00"),
+  commissionPercentage: numeric("commission_percentage", { precision: 5, scale: 2 }).notNull().default("4.90"),
+  bookingFeeAmount: numeric("booking_fee_amount", { precision: 10, scale: 2 }).notNull().default("7.50"),
   updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// Relations
+export const usersRelations = relations(users, ({ many }) => ({
+  events: many(events),
+  tickets: many(tickets),
+  orders: many(orders),
+}));
+
+export const eventsRelations = relations(events, ({ one, many }) => ({
+  organizer: one(users, {
+    fields: [events.organizerId],
+    references: [users.id],
+  }),
+  tickets: many(tickets),
+  orders: many(orders),
+}));
+
+export const ticketsRelations = relations(tickets, ({ one }) => ({
+  user: one(users, {
+    fields: [tickets.userId],
+    references: [users.id],
+  }),
+  event: one(events, {
+    fields: [tickets.eventId],
+    references: [events.id],
+  }),
+}));
+
+export const ordersRelations = relations(orders, ({ one, many }) => ({
+  user: one(users, {
+    fields: [orders.userId],
+    references: [users.id],
+  }),
+  event: one(events, {
+    fields: [orders.eventId],
+    references: [events.id],
+  }),
+  tickets: many(tickets),
+  payments: many(payments),
+}));
+
+export const paymentsRelations = relations(payments, ({ one }) => ({
+  order: one(orders, {
+    fields: [payments.orderId],
+    references: [orders.id],
+  }),
+}));
+
+// Insert schemas
+export const insertUserSchema = createInsertSchema(users).pick({
+  username: true,
+  password: true,
+  email: true,
+  phone: true,
+  firstName: true,
+  lastName: true,
+});
+
+export const insertEventSchema = createInsertSchema(events).omit({
+  id: true,
+  availableTickets: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const insertTicketSchema = createInsertSchema(tickets).omit({
+  id: true,
+  purchasedAt: true,
+  usedAt: true,
+});
+
+export const insertOrderSchema = createInsertSchema(orders).omit({
+  id: true,
+  createdAt: true,
+  completedAt: true,
+});
+
+export const insertPaymentSchema = createInsertSchema(payments).omit({
+  id: true,
+  createdAt: true,
+  completedAt: true,
 });
 
 export const insertCalculatorSettingsSchema = createInsertSchema(calculatorSettings).pick({
@@ -31,6 +197,22 @@ export const insertCalculatorSettingsSchema = createInsertSchema(calculatorSetti
   commissionPercentage: true,
   bookingFeeAmount: true,
 });
+
+// Types
+export type InsertUser = z.infer<typeof insertUserSchema>;
+export type User = typeof users.$inferSelect;
+
+export type InsertEvent = z.infer<typeof insertEventSchema>;
+export type Event = typeof events.$inferSelect;
+
+export type InsertTicket = z.infer<typeof insertTicketSchema>;
+export type Ticket = typeof tickets.$inferSelect;
+
+export type InsertOrder = z.infer<typeof insertOrderSchema>;
+export type Order = typeof orders.$inferSelect;
+
+export type InsertPayment = z.infer<typeof insertPaymentSchema>;
+export type Payment = typeof payments.$inferSelect;
 
 export type InsertCalculatorSettings = z.infer<typeof insertCalculatorSettingsSchema>;
 export type CalculatorSettings = typeof calculatorSettings.$inferSelect;

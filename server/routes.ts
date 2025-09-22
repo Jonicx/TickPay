@@ -2,7 +2,7 @@ import type { Express, Request, Response } from "express";
 import express from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertCalculatorSettingsSchema, insertUserSchema, insertEventSchema, insertOrderSchema, insertTicketSchema, type User, type Event, type Order, type Ticket } from "@shared/schema";
+import { insertCalculatorSettingsSchema, insertUserSchema, insertEventSchema, insertOrderSchema, insertTicketSchema, insertReceiptSchema, type User, type Event, type Order, type Ticket, type Receipt } from "@shared/schema";
 import { z } from "zod";
 import bcrypt from "bcrypt";
 import { randomBytes } from "crypto";
@@ -12,12 +12,9 @@ import mpesaService from "./mpesa-service.js";
 import type { CallbackResponse, MPesaTransactionData } from "@shared/mpesa-types";
 
 // Initialize Stripe - referencing javascript_stripe integration
-if (!process.env.STRIPE_SECRET_KEY) {
-  throw new Error('Missing required Stripe secret: STRIPE_SECRET_KEY');
-}
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
-  apiVersion: "2025-08-27.basil",
-});
+const stripe = process.env.STRIPE_SECRET_KEY 
+  ? new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: "2024-06-20" })
+  : null;
 
 // Extend Request to include session
 interface AuthenticatedRequest extends Request {
@@ -64,6 +61,81 @@ async function requireAdmin(req: AuthenticatedRequest, res: Response, next: any)
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  // Stripe webhook endpoint - raw body already handled in server/index.ts
+  app.post('/api/webhooks/stripe', async (req: Request, res: Response) => {
+    if (!stripe) {
+      return res.status(501).send('Stripe not configured');
+    }
+    const sig = req.headers['stripe-signature'];
+    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+    
+    if (!sig || !webhookSecret) {
+      console.error('Missing Stripe signature or webhook secret');
+      return res.status(400).send('Missing Stripe signature or webhook secret');
+    }
+
+    let event: Stripe.Event;
+
+    try {
+      event = stripe.webhooks.constructEvent(req.body, sig, webhookSecret);
+    } catch (err: any) {
+      console.error('Stripe webhook signature verification failed:', err.message);
+      return res.status(400).send(`Webhook signature verification failed: ${err.message}`);
+    }
+
+    try {
+      // Handle payment_intent.succeeded event
+      if (event.type === 'payment_intent.succeeded') {
+        const paymentIntent = event.data.object as Stripe.PaymentIntent;
+        console.log('Payment succeeded:', paymentIntent.id);
+
+        // Find order by payment intent ID
+        const order = await storage.getOrderByPaymentIntentId(paymentIntent.id);
+        if (!order) {
+          console.error('Order not found for PaymentIntent:', paymentIntent.id);
+          return res.status(404).send('Order not found');
+        }
+
+        // Mark order as completed
+        await storage.updateOrderStatus(order.id, 'completed', new Date());
+
+        // Create receipt
+        const charges = paymentIntent.charges?.data;
+        const charge = charges && charges.length > 0 ? charges[0] : null;
+        const paymentMethodDetails = charge?.payment_method_details?.card;
+
+        const receiptNumber = `TCK-${Date.now()}-${Math.random().toString(36).substr(2, 4).toUpperCase()}`;
+        
+        // TZS is zero-decimal currency, don't divide by 100
+        const receiptAmount = paymentIntent.currency === 'tzs' 
+          ? paymentIntent.amount.toString()
+          : (paymentIntent.amount / 100).toString();
+
+        await storage.createReceipt({
+          orderId: order.id,
+          paymentIntentId: paymentIntent.id,
+          chargeId: charge?.id,
+          amount: receiptAmount,
+          currency: paymentIntent.currency.toUpperCase(),
+          paymentMethod: 'card',
+          cardBrand: paymentMethodDetails?.brand,
+          cardLast4: paymentMethodDetails?.last4,
+          receiptNumber: receiptNumber,
+        });
+
+        // Generate tickets
+        await storage.generateTicketsForOrder(order.id);
+
+        console.log(`Order ${order.id} completed successfully with receipt ${receiptNumber}`);
+      }
+
+      res.status(200).send('Webhook received');
+    } catch (error) {
+      console.error('Error processing webhook:', error);
+      res.status(500).send('Error processing webhook');
+    }
+  });
+
   // Authentication routes
   
   // PATCH /api/profile/update - Update user profile
@@ -704,7 +776,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const { id: eventId } = req.params;
-      const { ticketQuantity } = req.body;
+      const { ticketQuantity, paymentMethod = 'stripe' } = req.body;
 
       // Validate input
       if (!ticketQuantity || ticketQuantity < 1) {
@@ -729,37 +801,79 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       // Calculate total amount (price is stored as string, convert to number)
-      const pricePerTicket = parseFloat(event.price);
-      const totalAmount = pricePerTicket * ticketQuantity;
+      const basePrice = parseFloat(event.price);
+      const totalAmount = (basePrice + 2000) * ticketQuantity; // Add processing fee
 
-      // Create order
-      const order = await storage.createOrder({
-        userId: req.session.userId,
-        eventId,
-        totalAmount: totalAmount.toString(),
-        ticketQuantity,
-        status: "pending",
-        paymentMethod: "stripe"
-      });
-
-      // Create Stripe PaymentIntent - referencing javascript_stripe integration
-      const paymentIntent = await stripe.paymentIntents.create({
-        amount: Math.round(totalAmount * 100), // Convert to cents for Stripe
-        currency: "tzs", // Tanzanian Shilling
-        metadata: {
-          orderId: order.id,
-          eventId,
-          userId: req.session.userId,
-          ticketQuantity: ticketQuantity.toString()
+      if (paymentMethod === 'card') {
+        // Stripe Card payment flow
+        if (!stripe) {
+          return res.status(501).json({ 
+            success: false,
+            message: "Card payments not available - Stripe not configured" 
+          });
         }
-      });
 
-      res.status(201).json({
-        orderId: order.id,
-        clientSecret: paymentIntent.client_secret,
-        totalAmount,
-        ticketQuantity
-      });
+        // Create order
+        const order = await storage.createOrder({
+          userId: req.session.userId,
+          eventId,
+          totalAmount: totalAmount.toString(),
+          ticketQuantity,
+          status: "pending",
+          paymentMethod: "card"
+        });
+
+        // Create Stripe PaymentIntent - TZS is zero-decimal currency
+        const paymentIntent = await stripe.paymentIntents.create({
+          amount: Math.round(totalAmount), // TZS doesn't use cents
+          currency: "tzs", 
+          metadata: {
+            orderId: order.id,
+            eventId,
+            userId: req.session.userId,
+            ticketQuantity: ticketQuantity.toString()
+          }
+        });
+
+        // Associate PaymentIntent with order
+        await storage.updateOrderPaymentIntentId(order.id, paymentIntent.id);
+
+        res.status(201).json({
+          success: true,
+          orderId: order.id,
+          clientSecret: paymentIntent.client_secret,
+          totalAmount,
+          displayTotal: totalAmount
+        });
+      } else {
+        // Legacy Stripe flow - fallback
+        const order = await storage.createOrder({
+          userId: req.session.userId,
+          eventId,
+          totalAmount: totalAmount.toString(),
+          ticketQuantity,
+          status: "pending",
+          paymentMethod: "stripe"
+        });
+
+        const paymentIntent = await stripe.paymentIntents.create({
+          amount: Math.round(totalAmount),
+          currency: "tzs",
+          metadata: {
+            orderId: order.id,
+            eventId,
+            userId: req.session.userId,
+            ticketQuantity: ticketQuantity.toString()
+          }
+        });
+
+        res.status(201).json({
+          orderId: order.id,
+          clientSecret: paymentIntent.client_secret,
+          totalAmount,
+          ticketQuantity
+        });
+      }
     } catch (error) {
       console.error("Error creating order:", error);
       res.status(500).json({

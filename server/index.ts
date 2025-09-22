@@ -26,6 +26,9 @@ app.use(session({
   },
 }));
 
+// Stripe webhook needs raw body - must be before JSON parser
+app.use('/api/webhooks/stripe', express.raw({type: 'application/json'}));
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 

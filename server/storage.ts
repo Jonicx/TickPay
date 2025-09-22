@@ -4,8 +4,9 @@ import {
   type Ticket, type InsertTicket,
   type Order, type InsertOrder,
   type Payment, type InsertPayment,
+  type Receipt, type InsertReceipt,
   type CalculatorSettings, type InsertCalculatorSettings,
-  users, events, tickets, orders, payments, calculatorSettings
+  users, events, tickets, orders, payments, receipts, calculatorSettings
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, or, desc, asc, count, sum, sql, gte, lte } from "drizzle-orm";
@@ -59,9 +60,12 @@ export interface IStorage {
   getOrder(id: string): Promise<Order | undefined>;
   getOrdersByUser(userId: string): Promise<Order[]>;
   getOrderByPaymentReference(paymentReference: string): Promise<Order | undefined>;
+  getOrderByPaymentIntentId(paymentIntentId: string): Promise<Order | undefined>;
   createOrder(order: InsertOrder): Promise<Order>;
   updateOrder(id: string, orderUpdate: Partial<InsertOrder>): Promise<Order | undefined>;
-  updateOrderStatus(id: string, status: string): Promise<Order | undefined>;
+  updateOrderStatus(id: string, status: string, completedAt?: Date): Promise<Order | undefined>;
+  updateOrderPaymentReference(id: string, paymentReference: string): Promise<Order | undefined>;
+  updateOrderPaymentIntentId(id: string, paymentIntentId: string): Promise<Order | undefined>;
   
   // Payment methods
   getPayment(id: string): Promise<Payment | undefined>;
@@ -70,6 +74,14 @@ export interface IStorage {
   updatePaymentStatus(id: string, status: string, webhookData?: any): Promise<Payment | undefined>;
   updatePaymentByTransactionId(transactionId: string, paymentUpdate: Partial<InsertPayment>): Promise<Payment | undefined>;
   
+  // Receipt methods
+  getReceipt(id: string): Promise<Receipt | undefined>;
+  getReceiptByOrder(orderId: string): Promise<Receipt | undefined>;
+  createReceipt(receipt: InsertReceipt): Promise<Receipt>;
+
+  // Ticket generation methods
+  generateTicketsForOrder(orderId: string): Promise<Ticket[]>;
+
   // Calculator settings methods
   getCalculatorSettings(): Promise<CalculatorSettings | undefined>;
   updateCalculatorSettings(settings: InsertCalculatorSettings): Promise<CalculatorSettings>;

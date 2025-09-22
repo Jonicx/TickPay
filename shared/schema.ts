@@ -105,6 +105,25 @@ export const payments = pgTable("payments", {
   transactionIdx: index("transaction_idx").on(table.transactionId),
 }));
 
+// Receipts table for payment receipts
+export const receipts = pgTable("receipts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orderId: varchar("order_id").notNull().references(() => orders.id),
+  paymentIntentId: text("payment_intent_id"),
+  chargeId: text("charge_id"),
+  amount: numeric("amount", { precision: 10, scale: 2 }).notNull(),
+  currency: text("currency").notNull().default("TZS"),
+  paymentMethod: text("payment_method").notNull(),
+  cardBrand: text("card_brand"), // visa, mastercard, etc.
+  cardLast4: text("card_last4"), // last 4 digits
+  receiptNumber: text("receipt_number").notNull().unique(),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => ({
+  orderIdx: index("receipt_order_idx").on(table.orderId),
+  paymentIntentIdx: index("receipt_payment_intent_idx").on(table.paymentIntentId),
+  receiptNumberIdx: index("receipt_number_idx").on(table.receiptNumber),
+}));
+
 // Calculator configuration settings for admin management
 export const calculatorSettings = pgTable("calculator_settings", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -161,6 +180,13 @@ export const paymentsRelations = relations(payments, ({ one }) => ({
   }),
 }));
 
+export const receiptsRelations = relations(receipts, ({ one }) => ({
+  order: one(orders, {
+    fields: [receipts.orderId],
+    references: [orders.id],
+  }),
+}));
+
 // Insert schemas
 export const insertUserSchema = createInsertSchema(users).pick({
   username: true,
@@ -204,6 +230,11 @@ export const insertPaymentSchema = createInsertSchema(payments).omit({
   completedAt: true,
 });
 
+export const insertReceiptSchema = createInsertSchema(receipts).omit({
+  id: true,
+  createdAt: true,
+});
+
 export const insertCalculatorSettingsSchema = createInsertSchema(calculatorSettings).pick({
   vatPercentage: true,
   commissionPercentage: true,
@@ -225,6 +256,9 @@ export type Order = typeof orders.$inferSelect;
 
 export type InsertPayment = z.infer<typeof insertPaymentSchema>;
 export type Payment = typeof payments.$inferSelect;
+
+export type InsertReceipt = z.infer<typeof insertReceiptSchema>;
+export type Receipt = typeof receipts.$inferSelect;
 
 export type InsertCalculatorSettings = z.infer<typeof insertCalculatorSettingsSchema>;
 export type CalculatorSettings = typeof calculatorSettings.$inferSelect;

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams, Link, useLocation } from 'wouter';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -13,11 +13,118 @@ import { useToast } from '@/hooks/use-toast';
 import StarParticleBackground from '@/components/StarParticleBackground';
 import { ArrowLeft, CreditCard, Calendar, MapPin, Shield, Check, Loader2, Phone } from 'lucide-react';
 import type { Event } from '@shared/schema';
+import { loadStripe } from '@stripe/stripe-js';
+import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
+import { apiRequest } from '@/lib/queryClient';
+
+// Initialize Stripe - referencing javascript_stripe integration
+const stripePromise = import.meta.env.VITE_STRIPE_PUBLIC_KEY 
+  ? loadStripe(import.meta.env.VITE_STRIPE_PUBLIC_KEY)
+  : null;
+
+// Card Payment Form Component
+const CardPaymentForm = ({ event, onSuccess }: { event: Event; onSuccess: () => void }) => {
+  const stripe = useStripe();
+  const elements = useElements();
+  const { toast } = useToast();
+  const [isProcessing, setIsProcessing] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!stripe || !elements) {
+      return;
+    }
+
+    setIsProcessing(true);
+
+    try {
+      const { error, paymentIntent } = await stripe.confirmPayment({
+        elements,
+        confirmParams: {
+          return_url: `${window.location.origin}/my-tickets`,
+        },
+        redirect: "if_required",
+      });
+
+      if (error) {
+        toast({
+          title: "Payment Failed",
+          description: error.message,
+          variant: "destructive",
+        });
+      } else if (paymentIntent && paymentIntent.status === 'succeeded') {
+        toast({
+          title: "Payment Successful!",
+          description: "Your ticket has been purchased successfully",
+          variant: "default",
+        });
+        onSuccess();
+      } else if (paymentIntent && paymentIntent.status === 'processing') {
+        toast({
+          title: "Payment Processing",
+          description: "Your payment is being processed. You will receive confirmation shortly.",
+          variant: "default",
+        });
+        // Poll for status or redirect to pending page
+        setTimeout(() => onSuccess(), 3000);
+      } else {
+        toast({
+          title: "Payment Status Unknown",
+          description: "Please check your order status in My Tickets",
+          variant: "destructive",
+        });
+      }
+    } catch (error: any) {
+      toast({
+        title: "Payment Error",
+        description: error.message || "There was an error processing payment",
+        variant: "destructive",
+      });
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const formatPrice = (price: string | number) => {
+    const numPrice = typeof price === 'string' ? parseFloat(price) : price;
+    return new Intl.NumberFormat('en-TZ', {
+      style: 'currency',
+      currency: 'TZS',
+      minimumFractionDigits: 0,
+    }).format(numPrice);
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <PaymentElement />
+      <Button
+        type="submit"
+        className="w-full"
+        size="lg"
+        disabled={!stripe || !elements || isProcessing}
+      >
+        {isProcessing ? (
+          <>
+            <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+            Processing...
+          </>
+        ) : (
+          <>
+            <CreditCard className="w-5 h-5 mr-2" />
+            Pay with Card
+          </>
+        )}
+      </Button>
+    </form>
+  );
+};
 
 export default function Payment() {
   const { t } = useLanguage();
   const { user } = useAuth();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const { id } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
   const [isProcessing, setIsProcessing] = useState(false);
@@ -25,6 +132,7 @@ export default function Payment() {
   const [paymentMethod, setPaymentMethod] = useState<'mpesa' | 'card'>('mpesa');
   const [mpesaPhone, setMpesaPhone] = useState('');
   const [checkoutRequestId, setCheckoutRequestId] = useState<string | null>(null);
+  const [clientSecret, setClientSecret] = useState<string | null>(null);
   
   // Fetch event data from API
   const { data: event, isLoading, error } = useQuery<Event>({
@@ -214,47 +322,49 @@ export default function Payment() {
     }
   };
 
-  const handleCardPayment = async () => {
-    if (!event) return;
-    
-    console.log('Card payment triggered for event:', event.id);
-    setIsProcessing(true);
-    
-    try {
-      // Create real order via API
-      const response = await fetch(`/api/events/${event.id}/purchase`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          ticketQuantity: 1,
-          paymentMethod: 'card',
-        }),
+  // Create payment intent for Stripe card payments
+  const createPaymentMutation = useMutation({
+    mutationFn: async ({ eventId, quantity }: { eventId: string; quantity: number }) => {
+      return await apiRequest('POST', `/api/events/${eventId}/purchase`, {
+        ticketQuantity: quantity,
+        paymentMethod: 'card'
       });
-
-      if (!response.ok) {
-        throw new Error('Payment failed');
-      }
-
-      const result = await response.json();
-      console.log('Payment successful:', result);
-      
-      setIsProcessing(false);
-      setPaymentSuccess(true);
-      
-      // Redirect to tickets page after success
-      setTimeout(() => {
-        setLocation('/my-tickets');
-      }, 2000);
-    } catch (error) {
-      console.error('Payment failed:', error);
-      setIsProcessing(false);
+    },
+    onSuccess: (data) => {
+      setClientSecret(data.clientSecret);
       toast({
-        title: "Payment Failed",
-        description: "Card payment failed. Please try again.",
+        title: "Payment Ready",
+        description: "Please complete your card payment below",
+        variant: "default"
+      });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to initialize payment",
         variant: "destructive"
       });
+    }
+  });
+
+  // Handle successful card payment  
+  const handleCardPaymentSuccess = () => {
+    // Invalidate relevant queries to refresh data
+    queryClient.invalidateQueries({ queryKey: ['/api/me'] });
+    queryClient.invalidateQueries({ queryKey: ['/api/tickets'] });
+    queryClient.invalidateQueries({ queryKey: ['/api/orders'] });
+    
+    setPaymentSuccess(true);
+    setTimeout(() => {
+      setLocation('/my-tickets');
+    }, 2000);
+  };
+
+  // Initialize card payment when switching to card tab
+  const handleTabChange = (value: string) => {
+    setPaymentMethod(value as 'mpesa' | 'card');
+    if (value === 'card' && !clientSecret && event && import.meta.env.VITE_STRIPE_PUBLIC_KEY) {
+      createPaymentMutation.mutate({ eventId: event.id, quantity: 1 });
     }
   };
 
@@ -316,7 +426,7 @@ export default function Payment() {
               {t('payment.title')}
             </h1>
 
-            <Tabs value={paymentMethod} onValueChange={(value) => setPaymentMethod(value as 'mpesa' | 'card')} className="mb-6">
+            <Tabs value={paymentMethod} onValueChange={handleTabChange} className="mb-6">
               <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="mpesa" className="flex items-center">
                   <Phone className="w-4 h-4 mr-2" />
@@ -375,37 +485,24 @@ export default function Payment() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4">
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <Label htmlFor="firstName">First Name</Label>
-                        <Input id="firstName" placeholder="John" data-testid="input-first-name" />
+                    {!import.meta.env.VITE_STRIPE_PUBLIC_KEY || !stripePromise ? (
+                      <div className="py-8 text-center text-muted-foreground">
+                        Card payments are not configured on this server
                       </div>
-                      <div>
-                        <Label htmlFor="lastName">Last Name</Label>
-                        <Input id="lastName" placeholder="Doe" data-testid="input-last-name" />
+                    ) : clientSecret ? (
+                      <Elements stripe={stripePromise} options={{ clientSecret }}>
+                        <CardPaymentForm event={event} onSuccess={handleCardPaymentSuccess} />
+                      </Elements>
+                    ) : createPaymentMutation.isPending ? (
+                      <div className="flex items-center justify-center py-8">
+                        <Loader2 className="w-6 h-6 animate-spin text-primary mr-2" />
+                        <span>Initializing payment...</span>
                       </div>
-                    </div>
-                    
-                    <div>
-                      <Label htmlFor="email">Email</Label>
-                      <Input id="email" type="email" placeholder="john@example.com" data-testid="input-email" />
-                    </div>
-                    
-                    <div>
-                      <Label htmlFor="cardNumber">Card Number</Label>
-                      <Input id="cardNumber" placeholder="1234 5678 9012 3456" data-testid="input-card-number" />
-                    </div>
-                    
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <Label htmlFor="expiry">Expiry Date</Label>
-                        <Input id="expiry" placeholder="MM/YY" data-testid="input-expiry" />
+                    ) : (
+                      <div className="py-8 text-center text-muted-foreground">
+                        Payment initialization will start automatically
                       </div>
-                      <div>
-                        <Label htmlFor="cvv">CVV</Label>
-                        <Input id="cvv" placeholder="123" data-testid="input-cvv" />
-                      </div>
-                    </div>
+                    )}
                   </CardContent>
                 </Card>
               </TabsContent>
@@ -416,31 +513,27 @@ export default function Payment() {
               Your payment information is secured with bank-level encryption
             </div>
 
-            <Button 
-              className="w-full" 
-              size="lg" 
-              onClick={paymentMethod === 'mpesa' ? handleMpesaPayment : handleCardPayment}
-              disabled={isProcessing}
-              data-testid="button-complete-payment"
-            >
-              {isProcessing ? (
-                <>
-                  <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-                  {paymentMethod === 'mpesa' && checkoutRequestId ? 
-                    'Waiting for confirmation...' : 
-                    'Processing...'
-                  }
-                </>
-              ) : (
-                <>
-                  {paymentMethod === 'mpesa' ? 
-                    <Phone className="w-5 h-5 mr-2" /> : 
-                    <CreditCard className="w-5 h-5 mr-2" />
-                  }
-                  Pay {formatPrice(parseFloat(event.price) + 2000)} with {paymentMethod === 'mpesa' ? 'M-Pesa' : 'Card'}
-                </>
-              )}
-            </Button>
+            {paymentMethod === 'mpesa' && (
+              <Button 
+                className="w-full" 
+                size="lg" 
+                onClick={handleMpesaPayment}
+                disabled={isProcessing}
+                data-testid="button-complete-payment"
+              >
+                {isProcessing ? (
+                  <>
+                    <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+                    {checkoutRequestId ? 'Waiting for confirmation...' : 'Processing...'}
+                  </>
+                ) : (
+                  <>
+                    <Phone className="w-5 h-5 mr-2" />
+                    Pay {formatPrice(parseFloat(event.price) + 2000)} with M-Pesa
+                  </>
+                )}
+              </Button>
+            )}
           </div>
 
           {/* Order Summary */}

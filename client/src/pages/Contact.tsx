@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -8,6 +9,8 @@ import { Badge } from '@/components/ui/badge';
 import { Mail, Phone, MapPin, Send, MessageCircle } from 'lucide-react';
 
 export default function Contact() {
+  const { t } = useLanguage();
+  
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -47,21 +50,21 @@ export default function Contact() {
   const contactInfo = [
     {
       icon: Mail,
-      title: 'Email Us',
+      title: t('contact.emailTitle'),
       detail: 'support@tickpay.co.tz',
-      description: 'Send us an email and we\'ll respond within 24 hours'
+      description: t('contact.emailDesc')
     },
     {
       icon: Phone,
-      title: 'Call Us',
+      title: t('contact.phoneTitle'),
       detail: '+255 123 456 789',
-      description: 'Monday to Friday, 8:00 AM to 6:00 PM EAT'
+      description: t('contact.phoneDesc')
     },
     {
       icon: MapPin,
-      title: 'Visit Us',
+      title: t('contact.visitTitle'),
       detail: 'Dar es Salaam, Tanzania',
-      description: 'Our office is located in the heart of the city'
+      description: t('contact.visitDesc')
     }
   ];
 
@@ -72,18 +75,18 @@ export default function Contact() {
         <div className="text-center mb-16">
           <Badge variant="outline" className="mb-4 bg-primary/10 text-primary border-primary/20" data-testid="badge-contact-tagline">
             <MessageCircle className="w-4 h-4 mr-2" />
-            Get in Touch
+            {t('contact.tagline')}
           </Badge>
           
           <h1 className="text-4xl font-bold text-foreground mb-6" data-testid="text-contact-title">
-            We'd Love to
+            {t('contact.title')}
             <span className="block bg-gradient-to-r from-primary to-yellow-400 bg-clip-text text-transparent">
-              Hear From You
+              {t('contact.titleHighlight')}
             </span>
           </h1>
           
           <p className="text-xl text-muted-foreground max-w-2xl mx-auto" data-testid="text-contact-description">
-            Have questions about events, need help with your tickets, or want to partner with us? We're here to help.
+            {t('contact.description')}
           </p>
         </div>
 
@@ -94,7 +97,7 @@ export default function Contact() {
               <CardHeader>
                 <CardTitle className="flex items-center">
                   <Send className="w-5 h-5 mr-2 text-primary" />
-                  Send us a Message
+                  {t('contact.formTitle')}
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -104,21 +107,21 @@ export default function Contact() {
                       <Send className="w-8 h-8 text-primary" />
                     </div>
                     <h3 className="text-xl font-semibold text-foreground mb-2">
-                      Message Sent!
+                      {t('contact.successTitle')}
                     </h3>
                     <p className="text-muted-foreground">
-                      Thank you for reaching out. We'll get back to you within 24 hours.
+                      {t('contact.successDesc')}
                     </p>
                   </div>
                 ) : (
                   <form onSubmit={handleSubmit} className="space-y-6" data-testid="form-contact">
                     <div>
-                      <Label htmlFor="name">Full Name</Label>
+                      <Label htmlFor="name">{t('contact.nameLabel')}</Label>
                       <Input
                         id="name"
                         name="name"
                         type="text"
-                        placeholder="John Doe"
+                        placeholder={t('contact.namePlaceholder')}
                         value={formData.name}
                         onChange={handleInputChange}
                         required
@@ -127,12 +130,12 @@ export default function Contact() {
                     </div>
                     
                     <div>
-                      <Label htmlFor="email">Email Address</Label>
+                      <Label htmlFor="email">{t('contact.emailLabel')}</Label>
                       <Input
                         id="email"
                         name="email"
                         type="email"
-                        placeholder="john@example.com"
+                        placeholder={t('contact.emailPlaceholder')}
                         value={formData.email}
                         onChange={handleInputChange}
                         required
@@ -141,11 +144,11 @@ export default function Contact() {
                     </div>
                     
                     <div>
-                      <Label htmlFor="message">Message</Label>
+                      <Label htmlFor="message">{t('contact.messageLabel')}</Label>
                       <Textarea
                         id="message"
                         name="message"
-                        placeholder="Tell us how we can help you..."
+                        placeholder={t('contact.messagePlaceholder')}
                         rows={5}
                         value={formData.message}
                         onChange={handleInputChange}
@@ -161,11 +164,11 @@ export default function Contact() {
                       data-testid="button-contact-submit"
                     >
                       {isSubmitting ? (
-                        'Sending Message...'
+                        t('contact.sendingButton')
                       ) : (
                         <>
                           <Send className="w-4 h-4 mr-2" />
-                          Send Message
+                          {t('contact.sendButton')}
                         </>
                       )}
                     </Button>
@@ -180,13 +183,13 @@ export default function Contact() {
             <div className="mb-8">
               <Badge variant="outline" className="mb-4 bg-yellow-400/10 text-yellow-400 border-yellow-400/20 px-4 py-2" data-testid="badge-contact-info-tagline">
                 <Phone className="w-4 h-4 mr-2" />
-                Get In Touch
+                {t('contact.infoTagline')}
               </Badge>
               <h2 className="text-3xl font-bold text-foreground mb-3" data-testid="text-contact-info-title">
-                Contact Information
+                {t('contact.infoTitle')}
               </h2>
               <p className="text-lg text-muted-foreground">
-                We're here to help with any questions or concerns
+                {t('contact.infoDesc')}
               </p>
             </div>
             
@@ -217,16 +220,16 @@ export default function Contact() {
             <Card className="bg-gradient-to-r from-primary/5 to-yellow-400/5 border-primary/20">
               <CardContent className="p-6">
                 <h3 className="font-semibold text-foreground mb-2" data-testid="text-faq-title">
-                  Frequently Asked Questions
+                  {t('contact.faqTitle')}
                 </h3>
                 <p className="text-muted-foreground text-sm mb-3">
-                  Before reaching out, check if your question is answered in our common questions:
+                  {t('contact.faqDesc')}
                 </p>
                 <ul className="text-muted-foreground text-sm space-y-1">
-                  <li>• How do I transfer or refund my ticket?</li>
-                  <li>• What if I lose my QR code?</li>
-                  <li>• How do I change my event date?</li>
-                  <li>• What payment methods do you accept?</li>
+                  <li>• {t('contact.faq1')}</li>
+                  <li>• {t('contact.faq2')}</li>
+                  <li>• {t('contact.faq3')}</li>
+                  <li>• {t('contact.faq4')}</li>
                 </ul>
               </CardContent>
             </Card>

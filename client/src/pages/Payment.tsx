@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useParams, Link, useLocation } from 'wouter';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -9,6 +10,7 @@ import { ArrowLeft, CreditCard, Calendar, MapPin, Shield, Check } from 'lucide-r
 import { mockEvents } from '@shared/data';
 
 export default function Payment() {
+  const { t } = useLanguage();
   const { id } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
   const [isProcessing, setIsProcessing] = useState(false);
@@ -22,12 +24,12 @@ export default function Payment() {
       <div className="min-h-screen py-16 px-4">
         <div className="max-w-4xl mx-auto text-center">
           <h1 className="text-2xl font-bold text-foreground mb-4" data-testid="text-event-not-found">
-            Event not found
+            {t('payment.eventNotFound')}
           </h1>
           <Link href="/events" data-testid="link-back-to-events">
             <Button variant="outline">
               <ArrowLeft className="w-4 h-4 mr-2" />
-              Back to Events
+              {t('payment.backToEvents')}
             </Button>
           </Link>
         </div>
@@ -77,22 +79,22 @@ export default function Payment() {
               <Check className="w-8 h-8 text-primary-foreground" />
             </div>
             <h1 className="text-3xl font-bold text-foreground mb-4" data-testid="text-payment-success">
-              Payment Successful!
+              {t('payment.success.title')}
             </h1>
             <p className="text-muted-foreground" data-testid="text-success-message">
-              Your ticket for {event.title} has been confirmed. You'll receive an email confirmation shortly.
+              {t('payment.success.message')} {event.title}.
             </p>
           </div>
           
           <div className="space-y-4">
             <Link href="/my-tickets" data-testid="link-view-tickets">
               <Button size="lg">
-                View My Tickets
+                {t('payment.success.viewTickets')}
               </Button>
             </Link>
             <Link href="/events" data-testid="link-find-more-events">
               <Button variant="outline" size="lg">
-                Find More Events
+                {t('payment.success.findMoreEvents')}
               </Button>
             </Link>
           </div>
@@ -109,7 +111,7 @@ export default function Payment() {
           <Link href={`/events/${event.id}`} data-testid="link-back-to-event">
             <Button variant="ghost" size="sm">
               <ArrowLeft className="w-4 h-4 mr-2" />
-              Back to Event
+              {t('payment.backToEvent')}
             </Button>
           </Link>
         </div>
@@ -118,46 +120,46 @@ export default function Payment() {
           {/* Payment Form */}
           <div>
             <h1 className="text-2xl font-bold text-foreground mb-6" data-testid="text-payment-title">
-              Complete Your Purchase
+              {t('payment.title')}
             </h1>
 
             <Card className="mb-6">
               <CardHeader>
                 <CardTitle className="flex items-center">
                   <CreditCard className="w-5 h-5 mr-2 text-primary" />
-                  Payment Information
+{t('payment.form.title')}
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <Label htmlFor="firstName">First Name</Label>
-                    <Input id="firstName" placeholder="John" data-testid="input-first-name" />
+                    <Label htmlFor="firstName">{t('payment.form.firstName')}</Label>
+                    <Input id="firstName" placeholder={t('payment.form.firstNamePlaceholder')} data-testid="input-first-name" />
                   </div>
                   <div>
-                    <Label htmlFor="lastName">Last Name</Label>
-                    <Input id="lastName" placeholder="Doe" data-testid="input-last-name" />
+                    <Label htmlFor="lastName">{t('payment.form.lastName')}</Label>
+                    <Input id="lastName" placeholder={t('payment.form.lastNamePlaceholder')} data-testid="input-last-name" />
                   </div>
                 </div>
                 
                 <div>
-                  <Label htmlFor="email">Email Address</Label>
-                  <Input id="email" type="email" placeholder="john@example.com" data-testid="input-email" />
+                  <Label htmlFor="email">{t('payment.form.email')}</Label>
+                  <Input id="email" type="email" placeholder={t('payment.form.emailPlaceholder')} data-testid="input-email" />
                 </div>
                 
                 <div>
-                  <Label htmlFor="phone">Phone Number</Label>
+                  <Label htmlFor="phone">{t('payment.form.phone')}</Label>
                   <Input id="phone" placeholder="+255 123 456 789" data-testid="input-phone" />
                 </div>
                 
                 <div>
-                  <Label htmlFor="cardNumber">Card Number</Label>
+                  <Label htmlFor="cardNumber">{t('payment.form.cardNumber')}</Label>
                   <Input id="cardNumber" placeholder="1234 5678 9012 3456" data-testid="input-card-number" />
                 </div>
                 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <Label htmlFor="expiry">Expiry Date</Label>
+                    <Label htmlFor="expiry">{t('payment.form.expiryDate')}</Label>
                     <Input id="expiry" placeholder="MM/YY" data-testid="input-expiry" />
                   </div>
                   <div>
@@ -170,7 +172,7 @@ export default function Payment() {
 
             <div className="flex items-center text-sm text-muted-foreground mb-6">
               <Shield className="w-4 h-4 mr-2 text-primary" />
-              Your payment information is secure and encrypted
+{t('payment.securityMessage')}
             </div>
 
             <Button 
@@ -181,11 +183,11 @@ export default function Payment() {
               data-testid="button-complete-payment"
             >
               {isProcessing ? (
-                'Processing Payment...'
+                t('payment.processing')
               ) : (
                 <>
                   <CreditCard className="w-5 h-5 mr-2" />
-                  Complete Payment - {formatPrice(event.price)}
+                  {t('payment.completePayment')} - {formatPrice(event.price)}
                 </>
               )}
             </Button>
@@ -195,7 +197,7 @@ export default function Payment() {
           <div>
             <Card className="sticky top-8">
               <CardHeader>
-                <CardTitle>Order Summary</CardTitle>
+                <CardTitle>{t('payment.orderSummary')}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="flex items-start space-x-4">
@@ -218,7 +220,7 @@ export default function Payment() {
                 <div className="space-y-2 border-t pt-4">
                   <div className="flex items-center text-sm">
                     <Calendar className="w-4 h-4 mr-2 text-primary" />
-                    <span className="text-muted-foreground">Date:</span>
+                    <span className="text-muted-foreground">{t('payment.summary.date')}:</span>
                     <span className="ml-auto text-foreground" data-testid={`text-payment-date-${event.id}`}>
                       {formatDate(event.date)}
                     </span>
@@ -226,7 +228,7 @@ export default function Payment() {
                   
                   <div className="flex items-center text-sm">
                     <MapPin className="w-4 h-4 mr-2 text-primary" />
-                    <span className="text-muted-foreground">Venue:</span>
+                    <span className="text-muted-foreground">{t('payment.summary.venue')}:</span>
                     <span className="ml-auto text-foreground text-right" data-testid={`text-payment-venue-${event.id}`}>
                       {event.venue}
                     </span>
@@ -235,19 +237,19 @@ export default function Payment() {
                 
                 <div className="border-t pt-4 space-y-2">
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Ticket Price</span>
+                    <span className="text-muted-foreground">{t('payment.summary.ticketPrice')}</span>
                     <span className="text-foreground" data-testid={`text-payment-subtotal-${event.id}`}>
                       {formatPrice(event.price)}
                     </span>
                   </div>
                   
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Service Fee</span>
+                    <span className="text-muted-foreground">{t('payment.summary.serviceFee')}</span>
                     <span className="text-foreground">TZS 2,000</span>
                   </div>
                   
                   <div className="flex justify-between font-semibold text-lg border-t pt-2">
-                    <span className="text-foreground">Total</span>
+                    <span className="text-foreground">{t('payment.summary.total')}</span>
                     <span className="text-primary" data-testid={`text-payment-total-${event.id}`}>
                       {formatPrice(event.price + 2000)}
                     </span>

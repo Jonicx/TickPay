@@ -1,4 +1,5 @@
 import { Link } from 'wouter';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import TicketCard from '@/components/TicketCard';
@@ -6,6 +7,8 @@ import { Ticket, Calendar, Plus } from 'lucide-react';
 import { mockTickets } from '@shared/data';
 
 export default function MyTickets() {
+  const { t } = useLanguage();
+  
   // TODO: remove mock functionality - get user tickets from API
   const userTickets = mockTickets;
 
@@ -17,20 +20,20 @@ export default function MyTickets() {
           <div>
             <Badge variant="outline" className="mb-4 bg-yellow-400/10 text-yellow-400 border-yellow-400/20 px-4 py-2" data-testid="badge-tickets-tagline">
               <Ticket className="w-4 h-4 mr-2" />
-              Your Collection
+              {t('myTickets.tagline')}
             </Badge>
             <h1 className="text-4xl font-bold text-foreground mb-3" data-testid="text-tickets-title">
-              My Tickets
+              {t('myTickets.title')}
             </h1>
             <p className="text-lg text-muted-foreground" data-testid="text-tickets-description">
-              View and manage your purchased event tickets
+              {t('myTickets.description')}
             </p>
           </div>
           
           <Link href="/events" data-testid="link-find-events">
             <Button>
               <Plus className="w-4 h-4 mr-2" />
-              Find Events
+              {t('myTickets.findEvents')}
             </Button>
           </Link>
         </div>
@@ -51,16 +54,16 @@ export default function MyTickets() {
             </div>
             
             <h3 className="text-xl font-semibold text-foreground mb-2">
-              No tickets yet
+              {t('myTickets.noTickets.title')}
             </h3>
             <p className="text-muted-foreground mb-6 max-w-md mx-auto">
-              You haven't purchased any tickets yet. Explore events and book your first ticket to get started.
+              {t('myTickets.noTickets.message')}
             </p>
             
             <Link href="/events" data-testid="link-explore-events-empty">
               <Button>
                 <Calendar className="w-4 h-4 mr-2" />
-                Explore Events
+                {t('myTickets.noTickets.exploreEvents')}
               </Button>
             </Link>
           </div>
@@ -70,20 +73,20 @@ export default function MyTickets() {
         {userTickets.length > 0 && (
           <div className="mt-12 p-6 bg-card/50 backdrop-blur-sm rounded-xl border border-card-border" data-testid="div-ticket-instructions">
             <h3 className="font-semibold text-foreground mb-3">
-              How to use your tickets:
+              {t('myTickets.instructions.title')}
             </h3>
             <ul className="space-y-2 text-muted-foreground">
               <li className="flex items-start">
                 <span className="w-2 h-2 bg-primary rounded-full mt-2 mr-3 flex-shrink-0" />
-                Arrive at the venue 30 minutes before the event starts
+                {t('myTickets.instructions.step1')}
               </li>
               <li className="flex items-start">
                 <span className="w-2 h-2 bg-primary rounded-full mt-2 mr-3 flex-shrink-0" />
-                Present your QR code at the entrance for quick scanning
+                {t('myTickets.instructions.step2')}
               </li>
               <li className="flex items-start">
                 <span className="w-2 h-2 bg-primary rounded-full mt-2 mr-3 flex-shrink-0" />
-                Keep your phone charged or take a screenshot as backup
+                {t('myTickets.instructions.step3')}
               </li>
             </ul>
           </div>

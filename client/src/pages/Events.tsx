@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -9,6 +10,8 @@ import { mockEvents, type Event } from '@shared/data';
 const categories = ['All', 'Music', 'Sports', 'Food', 'Comedy', 'Business'] as const;
 
 export default function Events() {
+  const { t } = useLanguage();
+  
   // TODO: remove mock functionality - get events from API
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
@@ -40,13 +43,13 @@ export default function Events() {
         <div className="mb-12">
           <Badge variant="outline" className="mb-4 bg-primary/10 text-primary border-primary/20 px-4 py-2" data-testid="badge-events-tagline">
             <Search className="w-4 h-4 mr-2" />
-            Premium Events
+            {t('events.tagline')}
           </Badge>
           <h1 className="text-4xl font-bold text-foreground mb-3" data-testid="text-events-title">
-            All Events
+            {t('events.title')}
           </h1>
           <p className="text-lg text-muted-foreground" data-testid="text-events-description">
-            Find and book tickets for amazing events across Tanzania
+            {t('events.description')}
           </p>
         </div>
 
@@ -56,7 +59,7 @@ export default function Events() {
           <div className="relative max-w-md">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground w-4 h-4" />
             <Input
-              placeholder="Search events, venues, or locations..."
+              placeholder={t('events.searchPlaceholder')}
               value={searchQuery}
               onChange={(e) => handleSearch(e.target.value)}
               className="pl-10"
@@ -75,7 +78,7 @@ export default function Events() {
                 onClick={() => handleCategoryFilter(category)}
                 data-testid={`button-filter-${category.toLowerCase()}`}
               >
-                {category}
+                {t(`events.categories.${category.toLowerCase()}`)}
               </Button>
             ))}
           </div>
@@ -84,10 +87,13 @@ export default function Events() {
         {/* Results Count */}
         <div className="mb-6">
           <p className="text-muted-foreground" data-testid="text-results-count">
-            Showing {filteredEvents.length} of {mockEvents.length} events
+            {t('events.showingResults', { 
+              filtered: filteredEvents.length, 
+              total: mockEvents.length 
+            })}
             {selectedCategory !== 'All' && (
               <Badge variant="secondary" className="ml-2">
-                {selectedCategory}
+                {t(`events.categories.${selectedCategory.toLowerCase()}`)}
               </Badge>
             )}
           </p>
@@ -103,10 +109,10 @@ export default function Events() {
         ) : (
           <div className="text-center py-12" data-testid="div-no-events">
             <h3 className="text-xl font-semibold text-foreground mb-2">
-              No events found
+              {t('events.noEventsFound')}
             </h3>
             <p className="text-muted-foreground mb-4">
-              Try adjusting your search or filters to find more events.
+              {t('events.noEventsMessage')}
             </p>
             <Button
               variant="outline"
@@ -116,7 +122,7 @@ export default function Events() {
               }}
               data-testid="button-clear-filters"
             >
-              Clear Filters
+              {t('events.clearFilters')}
             </Button>
           </div>
         )}

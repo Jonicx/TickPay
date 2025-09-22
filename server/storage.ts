@@ -8,7 +8,7 @@ import {
   users, events, tickets, orders, payments, calculatorSettings
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc, asc } from "drizzle-orm";
+import { eq, and, desc, asc, count, sum, sql, gte, lte } from "drizzle-orm";
 
 export interface IStorage {
   // User methods
@@ -51,6 +51,40 @@ export interface IStorage {
   // Calculator settings methods
   getCalculatorSettings(): Promise<CalculatorSettings | undefined>;
   updateCalculatorSettings(settings: InsertCalculatorSettings): Promise<CalculatorSettings>;
+  
+  // Analytics methods (admin only)
+  getAnalyticsSummary(): Promise<{
+    totalUsers: number;
+    totalEvents: number;
+    totalTicketsSold: number;
+    totalRevenue: number;
+    completedOrders: number;
+    pendingOrders: number;
+  }>;
+  getRevenueOverTime(days: number): Promise<{
+    date: string;
+    revenue: number;
+    ticketsSold: number;
+    ordersCount: number;
+  }[]>;
+  getEventPerformance(): Promise<{
+    eventId: string;
+    eventTitle: string;
+    ticketsSold: number;
+    revenue: number;
+    category: string;
+  }[]>;
+  getUserRegistrationTrends(days: number): Promise<{
+    date: string;
+    newUsers: number;
+    cumulativeUsers: number;
+  }[]>;
+  getPaymentMethodBreakdown(): Promise<{
+    method: string;
+    count: number;
+    revenue: number;
+    percentage: number;
+  }[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -273,6 +307,174 @@ export class DatabaseStorage implements IStorage {
         .returning();
       return settings;
     }
+  }
+
+  // Analytics methods (admin only)
+  async getAnalyticsSummary(): Promise<{
+    totalUsers: number;
+    totalEvents: number;
+    totalTicketsSold: number;
+    totalRevenue: number;
+    completedOrders: number;
+    pendingOrders: number;
+  }> {
+    // Get total users
+    const [userCount] = await db.select({ count: count() }).from(users);
+    
+    // Get total events
+    const [eventCount] = await db.select({ count: count() }).from(events);
+    
+    // Get total tickets sold (completed orders only)
+    const [ticketCount] = await db.select({ 
+      count: sql<number>`COALESCE(SUM(${orders.ticketQuantity}), 0)` 
+    })
+      .from(orders)
+      .where(eq(orders.status, 'completed'));
+    
+    // Get total revenue (completed orders only)
+    const [revenueResult] = await db.select({ 
+      total: sql<number>`COALESCE(SUM(CAST(${orders.totalAmount} AS DOUBLE PRECISION)), 0)` 
+    })
+    .from(orders)
+    .where(eq(orders.status, 'completed'));
+    
+    // Get completed orders count
+    const [completedCount] = await db.select({ count: count() })
+      .from(orders)
+      .where(eq(orders.status, 'completed'));
+    
+    // Get pending orders count
+    const [pendingCount] = await db.select({ count: count() })
+      .from(orders)
+      .where(eq(orders.status, 'pending'));
+    
+    return {
+      totalUsers: userCount.count,
+      totalEvents: eventCount.count,
+      totalTicketsSold: ticketCount.count,
+      totalRevenue: revenueResult.total || 0,
+      completedOrders: completedCount.count,
+      pendingOrders: pendingCount.count,
+    };
+  }
+
+  async getRevenueOverTime(days: number): Promise<{
+    date: string;
+    revenue: number;
+    ticketsSold: number;
+    ordersCount: number;
+  }[]> {
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - days);
+    
+    const results = await db.select({
+      date: sql<string>`DATE(${orders.completedAt})`,
+      revenue: sql<number>`COALESCE(SUM(CAST(${orders.totalAmount} AS DOUBLE PRECISION)), 0)`,
+      ticketsSold: sql<number>`COALESCE(SUM(${orders.ticketQuantity}), 0)`,
+      ordersCount: count(),
+    })
+    .from(orders)
+    .where(
+      and(
+        eq(orders.status, 'completed'),
+        gte(orders.completedAt, startDate)
+      )
+    )
+    .groupBy(sql`DATE(${orders.completedAt})`)
+    .orderBy(sql`DATE(${orders.completedAt})`);
+    
+    return results.map(row => ({
+      date: row.date,
+      revenue: row.revenue,
+      ticketsSold: row.ticketsSold,
+      ordersCount: row.ordersCount,
+    }));
+  }
+
+  async getEventPerformance(): Promise<{
+    eventId: string;
+    eventTitle: string;
+    ticketsSold: number;
+    revenue: number;
+    category: string;
+  }[]> {
+    const results = await db.select({
+      eventId: events.id,
+      eventTitle: events.title,
+      ticketsSold: sql<number>`COALESCE(SUM(${orders.ticketQuantity}), 0)`,
+      revenue: sql<number>`COALESCE(SUM(CAST(${orders.totalAmount} AS DOUBLE PRECISION)), 0)`,
+      category: events.category,
+    })
+    .from(events)
+    .leftJoin(orders, and(
+      eq(orders.eventId, events.id),
+      eq(orders.status, 'completed')
+    ))
+    .groupBy(events.id, events.title, events.category)
+    .orderBy(desc(sql`COALESCE(SUM(${orders.totalAmount}), 0)`));
+    
+    return results.map(row => ({
+      eventId: row.eventId,
+      eventTitle: row.eventTitle,
+      ticketsSold: row.ticketsSold,
+      revenue: row.revenue,
+      category: row.category,
+    }));
+  }
+
+  async getUserRegistrationTrends(days: number): Promise<{
+    date: string;
+    newUsers: number;
+    cumulativeUsers: number;
+  }[]> {
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - days);
+    
+    const results = await db.select({
+      date: sql<string>`DATE(${users.createdAt})`,
+      newUsers: count(),
+    })
+    .from(users)
+    .where(gte(users.createdAt, startDate))
+    .groupBy(sql`DATE(${users.createdAt})`)
+    .orderBy(sql`DATE(${users.createdAt})`);
+    
+    // Calculate cumulative users
+    let cumulative = 0;
+    return results.map(row => {
+      cumulative += row.newUsers;
+      return {
+        date: row.date,
+        newUsers: row.newUsers,
+        cumulativeUsers: cumulative,
+      };
+    });
+  }
+
+  async getPaymentMethodBreakdown(): Promise<{
+    method: string;
+    count: number;
+    revenue: number;
+    percentage: number;
+  }[]> {
+    const results = await db.select({
+      method: payments.method,
+      count: count(),
+      revenue: sql<number>`COALESCE(SUM(CAST(${payments.amount} AS DOUBLE PRECISION)), 0)`,
+    })
+    .from(payments)
+    .where(eq(payments.status, 'completed'))
+    .groupBy(payments.method);
+    
+    // Calculate total revenue for percentage calculation
+    const totalRevenue = results.reduce((total, row) => total + row.revenue, 0);
+    
+    return results.map(row => ({
+      method: row.method,
+      count: row.count,
+      revenue: row.revenue,
+      percentage: totalRevenue > 0 ? (row.revenue / totalRevenue) * 100 : 0,
+    }));
   }
 }
 

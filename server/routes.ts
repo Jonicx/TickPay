@@ -28,6 +28,41 @@ interface AuthenticatedRequest extends Request {
   };
 }
 
+// Admin authentication middleware
+async function requireAdmin(req: AuthenticatedRequest, res: Response, next: any) {
+  try {
+    // Check if user is authenticated
+    if (!req.session.userId) {
+      return res.status(401).json({
+        message: "Authentication required"
+      });
+    }
+
+    // Get user details to check admin status
+    const user = await storage.getUser(req.session.userId);
+    if (!user) {
+      return res.status(401).json({
+        message: "User not found"
+      });
+    }
+
+    // Check if user is admin
+    if (!user.isAdmin) {
+      return res.status(403).json({
+        message: "Admin access required"
+      });
+    }
+
+    // User is admin, proceed to next middleware
+    next();
+  } catch (error) {
+    console.error("Error in admin middleware:", error);
+    res.status(500).json({
+      message: "Internal server error"
+    });
+  }
+}
+
 export async function registerRoutes(app: Express): Promise<Server> {
   // Authentication routes
   
@@ -58,10 +93,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const saltRounds = 12;
       const hashedPassword = await bcrypt.hash(validatedData.password, saltRounds);
       
-      // Create user
+      // Create user - FORCE isAdmin to false for security
       const user = await storage.createUser({
         ...validatedData,
-        password: hashedPassword
+        password: hashedPassword,
+        isAdmin: false  // CRITICAL: Prevent privilege escalation
       });
       
       // Remove password from response
@@ -207,7 +243,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // PUT /api/calculator-settings - Update calculator configuration (admin only)
-  app.put("/api/calculator-settings", async (req, res) => {
+  app.put("/api/calculator-settings", requireAdmin, async (req, res) => {
     try {
       // Validate request body against the schema
       const validatedData = insertCalculatorSettingsSchema.parse(req.body);
@@ -328,7 +364,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const { id } = req.params;
       
-      // Check if event exists and user is the organizer
+      // Check if event exists and user is the organizer or admin
       const existingEvent = await storage.getEvent(id);
       if (!existingEvent) {
         return res.status(404).json({
@@ -336,7 +372,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
       
-      if (existingEvent.organizerId !== req.session.userId) {
+      // Get user details to check admin status
+      const user = await storage.getUser(req.session.userId);
+      if (!user) {
+        return res.status(401).json({
+          message: "User not found"
+        });
+      }
+      
+      // Allow organizers and admins to update events
+      if (existingEvent.organizerId !== req.session.userId && !user.isAdmin) {
         return res.status(403).json({
           message: "Not authorized to update this event"
         });
@@ -381,7 +426,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const { id } = req.params;
       
-      // Check if event exists and user is the organizer
+      // Check if event exists and user is the organizer or admin
       const existingEvent = await storage.getEvent(id);
       if (!existingEvent) {
         return res.status(404).json({
@@ -389,7 +434,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
       
-      if (existingEvent.organizerId !== req.session.userId) {
+      // Get user details to check admin status
+      const user = await storage.getUser(req.session.userId);
+      if (!user) {
+        return res.status(401).json({
+          message: "User not found"
+        });
+      }
+      
+      // Allow organizers and admins to delete events
+      if (existingEvent.organizerId !== req.session.userId && !user.isAdmin) {
         return res.status(403).json({
           message: "Not authorized to delete this event"
         });
@@ -1149,6 +1203,87 @@ export async function registerRoutes(app: Express): Promise<Server> {
       console.error('Error processing failed payment:', error);
     }
   }
+
+  // Admin Analytics API Routes (admin only)
+  
+  // GET /api/admin/analytics/summary - Get analytics summary
+  app.get("/api/admin/analytics/summary", requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const summary = await storage.getAnalyticsSummary();
+      res.json(summary);
+    } catch (error) {
+      console.error("Error fetching analytics summary:", error);
+      res.status(500).json({ 
+        message: "Internal server error" 
+      });
+    }
+  });
+
+  // GET /api/admin/analytics/revenue - Get revenue over time
+  app.get("/api/admin/analytics/revenue", requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const daysParam = req.query.days as string;
+      const days = daysParam ? Math.max(1, Math.min(365, parseInt(daysParam))) : 30;
+      
+      if (daysParam && isNaN(days)) {
+        return res.status(400).json({ message: "Invalid days parameter" });
+      }
+      
+      const revenueData = await storage.getRevenueOverTime(days);
+      res.json(revenueData);
+    } catch (error) {
+      console.error("Error fetching revenue analytics:", error);
+      res.status(500).json({ 
+        message: "Internal server error" 
+      });
+    }
+  });
+
+  // GET /api/admin/analytics/events - Get event performance
+  app.get("/api/admin/analytics/events", requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const eventPerformance = await storage.getEventPerformance();
+      res.json(eventPerformance);
+    } catch (error) {
+      console.error("Error fetching event performance:", error);
+      res.status(500).json({ 
+        message: "Internal server error" 
+      });
+    }
+  });
+
+  // GET /api/admin/analytics/users - Get user registration trends
+  app.get("/api/admin/analytics/users", requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const daysParam = req.query.days as string;
+      const days = daysParam ? Math.max(1, Math.min(365, parseInt(daysParam))) : 30;
+      
+      if (daysParam && isNaN(days)) {
+        return res.status(400).json({ message: "Invalid days parameter" });
+      }
+      
+      const userTrends = await storage.getUserRegistrationTrends(days);
+      res.json(userTrends);
+    } catch (error) {
+      console.error("Error fetching user analytics:", error);
+      res.status(500).json({ 
+        message: "Internal server error" 
+      });
+    }
+  });
+
+  // GET /api/admin/analytics/payments - Get payment method breakdown
+  app.get("/api/admin/analytics/payments", requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const paymentBreakdown = await storage.getPaymentMethodBreakdown();
+      res.json(paymentBreakdown);
+    } catch (error) {
+      console.error("Error fetching payment analytics:", error);
+      res.status(500).json({ 
+        message: "Internal server error" 
+      });
+    }
+  });
 
   const httpServer = createServer(app);
 

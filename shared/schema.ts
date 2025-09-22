@@ -12,6 +12,7 @@ export const users = pgTable("users", {
   phone: text("phone"),
   firstName: text("first_name"),
   lastName: text("last_name"),
+  isAdmin: boolean("is_admin").default(false),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

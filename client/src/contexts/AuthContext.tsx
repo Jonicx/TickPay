@@ -8,6 +8,7 @@ interface AuthContextType {
   user: User | null;
   isLoading: boolean;
   isAuthenticated: boolean;
+  isAdmin: boolean;
   login: (username: string, password: string) => Promise<void>;
   register: (userData: RegisterData) => Promise<void>;
   logout: () => Promise<void>;
@@ -22,6 +23,10 @@ interface RegisterData {
   lastName?: string;
 }
 
+interface ApiUserResponse {
+  user: User;
+}
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -30,7 +35,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const { toast } = useToast();
 
   // Query to get current user
-  const { data: userData, isLoading } = useQuery({
+  const { data: userData, isLoading } = useQuery<ApiUserResponse>({
     queryKey: ['/api/me'],
     retry: false,
     refetchOnWindowFocus: false,
@@ -43,6 +48,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
     }
   }, [userData]);
+
+  // Calculate admin status based on current user
+  const isAdmin = user?.isAdmin || false;
 
   // Login mutation
   const loginMutation = useMutation({
@@ -149,6 +157,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     user,
     isLoading: isLoading || loginMutation.isPending || registerMutation.isPending || logoutMutation.isPending,
     isAuthenticated: !!user,
+    isAdmin,
     login,
     register,
     logout,
